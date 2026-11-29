@@ -2,6 +2,12 @@
 
 Quarry 是你和 AI 助手共用的数据库工作台。把常用的 SQL 存进工作区，就能在浏览器里查看结果、用脚本生成报表，或让 AI 助手按名称运行同一条查询。
 
+[![主分支 CI 状态](https://github.com/yiminspace/quarry/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/yiminspace/quarry/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush)
+[![GUI 测试矩阵](https://img.shields.io/badge/tests-GUI%20matrix-blue)](TESTING.md#gui-feature-matrix)
+[![下载 macOS 和 Linux 安装包](https://img.shields.io/badge/downloads-macOS%20%7C%20Linux-blue)](https://github.com/yiminspace/quarry/releases/latest)
+[![Rust 原生程序](https://img.shields.io/badge/Rust-native-b7410e)](Cargo.toml)
+[![MIT 许可证](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 [官网](https://yiminspace.github.io/quarry/zh.html) · [快速开始](#quickstart) · [自托管指南](docs/hosting.zh-CN.md) · [English](README.md)
 
 <picture>

@@ -8,6 +8,8 @@ pre-1.0 history followed the earlier development policy.
 ## [Unreleased]
 
 - Refresh the English and Chinese website and READMEs with a hands-on SQLite quickstart showing how to reuse a saved query in the browser, CLI and MCP.
+- Restore README badges linking to main CI, the GUI test matrix, native downloads, the Rust workspace and the MIT license.
+- Check documentation and website changes in a lightweight CI job and run workbench browser tests for frontend changes.
 
 - Retry result thumbnails once after a browser load error or timeout. If both attempts fail, the cell offers a manual retry.
 
