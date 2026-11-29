@@ -7,6 +7,8 @@ pre-1.0 history followed the earlier development policy.
 
 ## [Unreleased]
 
+- Refresh the English and Chinese website and READMEs with a hands-on SQLite quickstart showing how to reuse a saved query in the browser, CLI and MCP.
+
 - Retry result thumbnails once after a browser load error or timeout. If both attempts fail, the cell offers a manual retry.
 
 - Add opt-in browser console diagnostics for result image previews. Page, grid, and thumbnail events show whether images were reloaded after returning to a tab. Enable logging for the current tab with `sessionStorage.setItem("qy_debug_images", "1")`.

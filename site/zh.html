@@ -116,6 +116,7 @@
   .ok { color: var(--green); } .err { color: var(--red); } .key { color: var(--blue); } .num { color: var(--amber); }
 
   /* sections */
+  h2[id] { scroll-margin-top: 72px; }
   section { padding: 84px 0; border-top: 1px solid var(--line); }
   .eyebrow { font-size: 12.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--copper-hi); margin-bottom: 12px; }
   h2 { font-size: 30px; letter-spacing: -.015em; margin-bottom: 16px; }
@@ -124,7 +125,6 @@
           border-radius: 12px; box-shadow: 0 24px 60px rgba(0,0,0,.45); }
 
   .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 36px; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 36px; }
   .card {
     background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; padding: 22px;
   }
@@ -134,12 +134,6 @@
 
   /* faces diagram */
   .faces { display: grid; grid-template-columns: 1fr auto 1fr; gap: 26px; align-items: center; margin-top: 40px; }
-  .kernel {
-    background: linear-gradient(160deg, rgba(201,128,63,.14), rgba(201,128,63,.05));
-    border: 1px solid var(--copper-dim); border-radius: 14px; padding: 26px 22px; text-align: center;
-  }
-  .kernel .mono { color: var(--copper-hi); font-size: 15px; font-weight: 600; }
-  .kernel p { color: var(--dim); font-size: 13.5px; margin-top: 8px; }
   .face-col { display: flex; flex-direction: column; gap: 12px; }
   .face {
     background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px;
@@ -147,45 +141,22 @@
   }
   .face .mono { color: var(--text); }
   .face .tag { font-size: 12px; color: var(--faint); }
-  .face.soon { border-style: dashed; opacity: .75; }
   .arrow { color: var(--copper-dim); font-size: 22px; text-align: center; }
 
   /* code panes */
-  .codes { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 36px; }
   .code-pane { background: #101216; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
   .code-pane .head { padding: 9px 15px; font-family: var(--mono); font-size: 12px; color: var(--faint); background: var(--bg2); border-bottom: 1px solid var(--line); }
   .code-pane pre { padding: 15px 17px; font-size: 13px; line-height: 1.6; overflow-x: auto; color: var(--dim); }
   .code-pane .s { color: var(--green); } .code-pane .k { color: var(--blue); } .code-pane .c { color: var(--faint); font-style: italic; }
-  .code-pane .cp { color: var(--copper-hi); }
-
-  /* exit codes */
-  .exits { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 30px; }
-  .exit { background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 15px 17px; }
-  .exit .code { font-family: var(--mono); font-size: 22px; font-weight: 700; }
-  .exit .name { font-size: 13px; color: var(--dim); margin-top: 3px; }
-  .exit.e0 .code { color: var(--green); } .exit.e2 .code { color: var(--amber); }
-  .exit.e3 .code { color: var(--blue); } .exit.e8 .code { color: var(--red); }
 
   /* engines */
-  .engines { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 26px; }
+  .preview-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 26px; }
+  .engines { display: flex; gap: 8px; flex-wrap: wrap; }
   .engine {
     font-family: var(--mono); font-size: 13.5px; padding: 8px 15px; border-radius: 999px;
     background: var(--bg2); border: 1px solid var(--line); color: var(--dim);
   }
   .engine b { color: var(--text); font-weight: 600; }
-  .engine.soon { border-style: dashed; opacity: .7; }
-
-  /* manifesto */
-  .manifesto {
-    margin-top: 48px; border-left: 3px solid var(--copper); padding: 6px 0 6px 24px;
-    font-size: 21px; line-height: 1.55; color: var(--text); max-width: 62ch; font-weight: 500;
-  }
-  .manifesto .dim { color: var(--dim); }
-
-  /* roadmap */
-  .roadmap { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 32px; }
-  .rm { background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 14px 17px; font-size: 14px; color: var(--dim); }
-  .rm b { color: var(--text); display: block; margin-bottom: 3px; font-weight: 600; }
 
   footer { border-top: 1px solid var(--line); padding: 36px 0 48px; color: var(--faint); font-size: 14px; }
   footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
@@ -193,10 +164,15 @@
   @media (max-width: 900px) {
     .hero .wrap { grid-template-columns: 1fr; }
     h1 { font-size: 36px; }
-    .grid3, .roadmap, .codes, .grid2 { grid-template-columns: 1fr; }
-    .exits { grid-template-columns: 1fr 1fr; }
+    .grid3 { grid-template-columns: 1fr; }
     .faces { grid-template-columns: 1fr; }
     .arrow { transform: rotate(90deg); }
+  }
+  @media (max-width: 480px) {
+    .card { min-width: 0; overflow-wrap: anywhere; }
+    .showcase { padding: 0 0 0 12px; }
+    .showcase .term { position: relative; width: 94%; margin: -22px 0 0 -12px; }
+    .showcase .term pre { white-space: pre-wrap; overflow-wrap: anywhere; }
   }
 </style>
 </head>
@@ -206,12 +182,10 @@
   <div class="wrap">
     <a class="logo" href="#"><span class="q">Q</span> Quarry</a>
     <div class="links">
-      <a href="#why">为什么</a>
-      <a href="#gui">GUI</a>
-      <a href="#faces">多脸</a>
-      <a href="#rails">安全栏</a>
-      <a href="#workspace">Workspace</a>
-      <a href="#hosting">托管集成</a>
+      <a href="#why">查询安全</a>
+      <a href="#gui">工作台</a>
+      <a href="#workspace">工作区</a>
+      <a href="#hosting">团队部署</a>
       <a href="index.html">EN</a>
       <a class="gh" href="https://github.com/yiminspace/quarry">GitHub ↗</a>
     </div>
@@ -223,27 +197,26 @@
     <div>
       <span class="kicker">开源 · MIT · Rust 原生内核</span>
       <h1>为 <span class="c">AI 时代</span>而生的<br>数据库工作台</h1>
-      <p class="sub">人、脚本和 agent 共用一个原生数据库内核。用 CLI 或 GUI 在同一目录使用本地工作区和已注册的云端连接。也可以嵌入 Rust 类库，或用自己的 IAM 托管工作台。</p>
+      <p class="sub">在浏览器里查数据，把常用 SQL 保存到工作区。下次可以在脚本里按名称运行，也可以让 AI 助手来查。三个入口共用同一套连接和查询，默认只读。</p>
       <div class="cta-row">
         <div class="install">
           <span class="dollar">$</span><span id="installcmd">curl -fsSL https://yiminspace.github.io/<wbr>quarry/<wbr>install.sh | sh</span>
           <button onclick="navigator.clipboard.writeText('curl -fsSL https://yiminspace.github.io/quarry/install.sh | sh');this.textContent='✓';setTimeout(()=>this.textContent='⧉',1200)" title="复制">⧉</button>
         </div>
-        <p>Rust 原生版 · <a href="https://github.com/yiminspace/quarry/releases">安装包与校验和</a> · <a href="https://github.com/yiminspace/quarry/blob/main/docs/install.md">安装、更新与迁移</a></p>
-        <p>安装支持自更新的版本后，Quarry 会在后台检查稳定版。也可以运行 <code>qy update</code> 手动更新。</p>
-        <a class="btn btn-copper" href="https://github.com/yiminspace/quarry">去 GitHub 点个 Star</a>
-        <a href="#hosting">集成到你的平台 →</a>
+        <a class="btn btn-copper" href="https://github.com/yiminspace/quarry/blob/main/README.zh-CN.md#quickstart">试跑 SQLite 示例</a>
+        <a href="#hosting">为团队部署</a>
       </div>
     </div>
     <div class="showcase">
       <img class="shot-hero" src="assets/gui-dark.png?v=020" alt="Quarry GUI — 数据网格、环境切换器与多标签编辑器">
       <div class="term">
-        <div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="term-title">agent session</span></div>
-        <pre><span class="p1">$</span> <span class="cmd">qy exec shop --sql "select …" --format json</span>
-<span class="ok">✓ exit 0</span> <span class="out">— auto LIMIT applied</span>
+        <div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="term-title">SQLite 示例</span></div>
+        <pre><span class="p1">$</span> <span class="cmd">qy --workspace "$demo" run open_orders</span>
+<span class="ok">✓ exit 0</span> <span class="out">[{"open_orders":2}]</span>
 
-<span class="p1">$</span> <span class="cmd">qy exec shop --sql "delete from orders"</span>
-<span class="err">✗ exit 8</span> <span class="out">— blocked without --write</span></pre>
+<span class="p1">$</span> <span class="cmd">qy --workspace "$demo" exec shop \
+  --sql "DELETE FROM orders"</span>
+<span class="err">✗ exit 8</span> <span class="out">— 写入需要 --write</span></pre>
       </div>
     </div>
   </div>
@@ -252,46 +225,37 @@
 <section id="why">
   <div class="wrap">
     <div class="eyebrow">为什么是 Quarry</div>
-    <h2>Agent 需要的保障,和人不一样</h2>
-    <p class="lede">DBeaver、TablePlus、pgAdmin —— 都是好工具,但都是为"人在点击"设计的。而越来越多的查询由 AI agent 在 skill、脚本、CI 里执行。agent 不会"自己小心",工具必须替它小心。</p>
+    <h2 id="rails">让 AI 助手可靠地查询数据库</h2>
     <div class="grid3">
       <div class="card">
-        <h3><span class="ico">{}</span> 机器能解析的结果</h3>
-        <p>GUI/MCP/Rust 返回 <code>{columns, rows, rowCount, truncated, elapsedMs, engine, sql}</code>;CLI JSON 输出行数组 —— 稳定的结构化契约。不用爬屏幕,不用解析文字。</p>
+        <h3><span class="ico" aria-hidden="true">{}</span> 结果可直接读取</h3>
+        <p>CLI 输出 JSON 行数组。MCP 还会返回列名、耗时，以及结果是否被截断。</p>
       </div>
       <div class="card">
-        <h3><span class="ico">▣</span> 安全栏长在内核里</h3>
-        <p>查询入口共享默认只读和行数限制。写入需显式授权:CLI/MCP 对 prod 额外确认,Rust 由调用方取得授权;GUI 查询保持只读。</p>
+        <h3><span class="ico" aria-hidden="true">▣</span> 写入需要授权</h3>
+        <p>浏览器查询只读。CLI 写入需要 <code>--write</code>，MCP 写入需服务端和当次调用同时授权。生产连接还要单独确认。</p>
       </div>
       <div class="card">
-        <h3><span class="ico">±</span> 确定性的错误契约</h3>
-        <p>CLI 查询退出码区分成功、连接/执行失败和安全拦截;参数及其他命令的错误含义另有约定。GUI/MCP/Rust 提供结构化错误,详见下方接口契约。</p>
+        <h3><span class="ico" aria-hidden="true">±</span> 脚本能判断失败原因</h3>
+        <p>查询成功返回 <code>0</code>，写入被拦截返回 <code>8</code>。脚本可以据此决定下一步。<a href="https://github.com/yiminspace/quarry/blob/main/COMPATIBILITY.md">查看退出码</a></p>
       </div>
     </div>
-    <p class="manifesto">我们没有往数据库 GUI 上钉一个聊天机器人。<br><span class="dim">你的 agent 本来就是 —— Quarry 给它一个通往数据的安全插座。</span></p>
   </div>
 </section>
 
 <section id="gui">
   <div class="wrap">
-    <div class="eyebrow">给人的那张脸</div>
-    <h2>也是一个真正好用的工作台</h2>
-    <p class="lede"><code>qy gui</code> 打开内置网页工作台，支持分组连接、结构浏览、多标签 SQL 编辑、补全、EXPLAIN 和历史搜索。可以查看 JSON 与 Redis 键、导出 CSV 或 JSON，并切换亮暗主题和中英文。纯本地模式的草稿和有大小限制的结果快照保存在浏览器。</p>
-    <div class="grid3">
-      <div class="card">
-        <h3><span class="ico">✦</span> 编辑器旁的 SQL 助手</h3>
-        <p>结合表结构解释、生成和修改 SQL。建议可写入编辑器，也能恢复修改前的 SQL；查询仍需手动执行。</p>
+    <div class="eyebrow">浏览器工作台</div>
+    <h2>从表结构查到结果</h2>
+    <p class="lede">用 <code>qy gui</code> 在同一处浏览本地连接和获准访问的云端数据库。可以对照表结构写 SQL、让助手解释查询，或将结果导出为 CSV 和 JSON。生产连接默认关闭自动执行。</p>
+    <div class="preview-tools">
+      <div class="engines">
+        <span class="engine"><b>PostgreSQL</b></span>
+        <span class="engine"><b>MySQL</b></span>
+        <span class="engine"><b>SQLite</b></span>
+        <span class="engine"><b>Redis</b></span>
+        <a class="engine" href="https://github.com/yiminspace/quarry/blob/main/COMPATIBILITY.md"><b>Neptune</b> · 实验性</a>
       </div>
-      <div class="card">
-        <h3><span class="ico">▣</span> 草稿与执行由你掌控</h3>
-        <p>打开表时保留已写的 SQL。明确标记为生产的连接默认关闭自动执行，需要你为相应目标主动开启。</p>
-      </div>
-      <div class="card">
-        <h3><span class="ico">⇄</span> 结果跟随当前标签</h3>
-        <p>网格与导出使用当前标签的结果。请求重叠时保留最新结果，旧响应不会覆盖它；排序、分页、查看和取消都保留目标归属。</p>
-      </div>
-    </div>
-    <div style="display:flex;justify-content:flex-end;margin-top:34px">
       <button id="shotTheme" onclick="const i=document.getElementById('guiShot');const d=i.src.includes('gui-dark');i.src=d?'assets/gui-light.png?v=020':'assets/gui-dark.png?v=020';this.textContent=d?'◐ 暗色主题':'◑ 亮色主题'"
         style="background:var(--bg2);border:1px solid var(--line);border-radius:8px;color:var(--dim);padding:7px 14px;font-size:13px;cursor:pointer">◑ 亮色主题</button>
     </div>
@@ -299,24 +263,25 @@
   </div>
 </section>
 
-<section id="faces">
+<section id="workspace">
   <div class="wrap">
-    <div class="eyebrow">架构</div>
-    <h2>一核多脸</h2>
-    <p class="lede">连接管理、查询执行、schema 内省、安全栏都在一个可 import 的内核里,其余全是薄壳。共享修复惠及各查询入口;授权方式和错误呈现由各入口明确约定。</p>
+    <div class="eyebrow">工作区</div>
+    <h2 id="faces">把查过的 SQL 留给下次用</h2>
+    <p class="lede">工作区用 <code>connections.toml</code> 定义连接，用 <code>.sql</code> 文件保存查询。比如这条统计待处理订单的 SQL，可以提交到项目仓库，数据库凭据留在本机。</p>
     <div class="faces">
-      <div class="kernel">
-        <div class="mono">quarry-core</div>
-        <p>连接 · 执行 · 内省 · 安全栏 · 结果契约</p>
+      <div class="code-pane">
+        <div class="head">queries/shop/open_orders.sql</div>
+        <pre><span class="c">-- @name: open_orders
+-- @db: shop</span>
+<span class="k">SELECT</span> COUNT(*) <span class="k">AS</span> open_orders
+<span class="k">FROM</span> orders
+<span class="k">WHERE</span> status = <span class="s">'open'</span>;</pre>
       </div>
-      <div class="arrow">→</div>
+      <div class="arrow" aria-hidden="true">→</div>
       <div class="face-col">
-        <div class="face"><span class="mono">qy</span> <span class="tag">CLI — 人和脚本</span></div>
-        <div class="face"><span class="mono">qy gui</span> <span class="tag">本地 web GUI — 人</span></div>
-        <div class="face"><span class="mono">qy mcp</span> <span class="tag">MCP server — agent 原生接入</span></div>
-        <div class="face"><span class="mono">skill</span> <span class="tag">Claude Code 及友商</span></div>
-        <div class="face"><span class="mono">Rust crates</span> <span class="tag">直接嵌入应用或 CLI</span></div>
-        <div class="face"><span class="mono">quarry-server</span> <span class="tag">支持 IAM 的托管网页工作台</span></div>
+        <div class="face"><code class="mono">qy gui</code><span class="tag">在编辑器中打开查询</span></div>
+        <div class="face"><code class="mono">qy run open_orders</code><span class="tag">在脚本中读取结果</span></div>
+        <div class="face"><code class="mono">qy mcp</code><span class="tag">让 AI 助手按名称调用</span></div>
       </div>
     </div>
   </div>
@@ -324,138 +289,20 @@
 
 <section id="hosting">
   <div class="wrap">
-    <div class="eyebrow">托管工作台 · 一个 Docker 镜像</div>
-    <h2>你的 IAM、你的数据库，同一个工作台</h2>
-    <p class="lede">官方 Docker 镜像加一个配置文件，就能提供网页、登录、只读 API 和查询执行。可以使用内置管理员，也可以接入平台已有的身份系统。</p>
-    <div class="grid2">
-      <div class="card">
-        <h3><span class="ico">▣</span> 平台控制只读访问</h3>
-        <p>只展示平台登记的资源。每次远程查询、结构查看、取消和 schema 导出都检查实时 IAM 权限与资源授权，数据库连接凭据保留在服务器。</p>
-      </div>
-      <div class="card">
-        <h3><span class="ico">⌁</span> 在浏览器打开托管工作台</h3>
-        <p>登录后查询服务端授权的连接。草稿和 SQL 历史按账号保存在当前浏览器，查询结果留在当前页面。缓存过的工作台可以断网打开继续编辑。</p>
-      </div>
-      <div class="card">
-        <h3><span class="ico">▤</span> 按版本部署镜像</h3>
-        <p>镜像包含编译好的网页资源和查询服务。配置数据库连接、读取权限和登录方式后，部署通过验收的镜像。托管工作台通过部署新镜像升级。</p>
-      </div>
-    </div>
-    <p class="lede" style="margin-top:26px">远程查询会把 SQL 发送到平台；助手会把所需上下文发送到配置的模型网关，日志保留遵循平台策略。托管共享 SQL、云端个人历史与跨设备同步暂未实现。</p>
+    <div class="eyebrow">团队部署</div>
+    <h2>让团队按权限访问数据库</h2>
+    <p class="lede">用官方 Docker 镜像部署工作台，通过内置管理员或现有身份系统登录。按数据库授予只读权限，连接凭据保存在服务器上。</p>
     <div class="cta-row" style="margin-top:26px">
-      <a class="btn btn-copper" href="https://github.com/yiminspace/quarry/blob/main/docs/hosting.zh-CN.md">查看托管部署指南</a>
-      <span class="lede">一个镜像、一个配置文件；支持独立登录或已有平台账号。</span>
-    </div>
-  </div>
-</section>
-
-<section id="rails">
-  <div class="wrap">
-    <div class="eyebrow">安全栏</div>
-    <h2>默认只读。放行是显式且分级的。</h2>
-    <p class="lede">CLI 写入需 <code>--write</code>，生产目标还需确认或 <code>--yes</code>；MCP 需服务端和调用同时授权，生产额外要求 <code>confirm_prod</code>。Rust 调用方提供显式写入授权；GUI 与托管查询只读。无外层 LIMIT 的读查询默认 500 行，<code>--max-rows 0</code> 可取消；工具/锁定查询不改写，Redis 在取回后截断。生产保护取决于连接的明确标记，与环境名称无关。</p>
-    <div class="exits">
-      <div class="exit e0"><div class="code">0</div><div class="name">成功 — 可无返回行</div></div>
-      <div class="exit e2"><div class="code">2</div><div class="name">连接 / CLI 参数语法错误</div></div>
-      <div class="exit e3"><div class="code">3</div><div class="name">查询执行错误</div></div>
-      <div class="exit e8"><div class="code">8</div><div class="name">安全拦截</div></div>
-    </div>
-  </div>
-</section>
-
-<section id="workspace">
-  <div class="wrap">
-    <div class="eyebrow">Workspace 即代码</div>
-    <h2>你的连接和查询是文件,不是点点点</h2>
-    <p class="lede">独立模式的 workspace 是一个目录：<code>connections.toml</code> 加上带元信息头的 <code>.sql</code> 命名查询。查询文件和不含凭据的配置模板可放进<em>你的</em>仓库；真实连接凭据留在本机。多个 workspace 可聚合到同一视图。这些本地查询文件与托管个人历史分别管理，托管共享查询库尚未实现。</p>
-    <div class="codes">
-      <div class="code-pane">
-        <div class="head">connections.toml</div>
-        <pre><span class="cp">[shop_dev]</span>
-<span class="k">url</span>    = <span class="s">"postgresql://user:password@dev.example.com:5432/shop"</span>
-<span class="k">db</span>     = <span class="s">"shop"</span>
-<span class="k">env</span>    = <span class="s">"dev"</span>
-
-<span class="cp">[shop_prod]</span>
-<span class="k">url</span>    = <span class="s">"postgresql://user:password@prod.example.com:5432/shop"</span>
-<span class="k">db</span>     = <span class="s">"shop"</span>
-<span class="k">env</span>    = <span class="s">"prod"</span>
-<span class="k">production</span> = <span class="k">true</span>
-
-<span class="cp">[internal_db]</span>
-<span class="k">url</span>      = <span class="s">"postgresql://user:password@127.0.0.1:5432/appdb"</span>
-<span class="k">ssh_host</span> = <span class="s">"bastion.example.com"</span>  <span class="c"># auto tunnel</span></pre>
-      </div>
-      <div class="code-pane">
-        <div class="head">queries/shop/recent_orders.sql</div>
-        <pre><span class="c">-- @name: recent_orders
--- @db: shop
--- @desc: Latest orders with customer names
--- @param: days (int, default=7)</span>
-<span class="k">SELECT</span> o.id, c.name, o.amount, o.status
-<span class="k">FROM</span> orders o <span class="k">JOIN</span> customers c <span class="k">ON</span> c.id = o.customer_id
-<span class="k">WHERE</span> o.created_at &gt; now() - make_interval(days =&gt; <span class="cp">:days</span>)
-<span class="k">ORDER BY</span> o.created_at <span class="k">DESC</span>;</pre>
-      </div>
-    </div>
-    <p class="lede" style="margin-top:26px">同一个逻辑库的 dev / staging / prod 折叠成一个 <b>env-set</b> —— 一份命名查询跑任意环境:<code class="mono">qy run recent_orders --env prod</code>。</p>
-  </div>
-</section>
-
-<section>
-  <div class="wrap">
-    <div class="eyebrow">引擎与体积</div>
-    <h2>近乎零依赖</h2>
-    <p class="lede">Rust 单二进制，GUI 与数据库驱动内置。提供 macOS/Linux 的 arm64 与 x86_64 安装包。用安装脚本安装后，可运行 <code>qy update</code> 升级。SSH、Docker 和 schema sync 按需使用系统工具。</p>
-    <div class="engines">
-      <span class="engine"><b>PostgreSQL</b> · 原生 SQLx</span>
-      <span class="engine"><b>MySQL</b> · 原生 SQLx</span>
-      <span class="engine"><b>Redis</b> · native redis-rs</span>
-      <span class="engine"><b>Neptune</b> · 实验性 openCypher</span>
-      <span class="engine"><b>SSH 隧道</b> · 系统 ssh</span>
-      <span class="engine"><b>SQLite</b> · 内置</span>
-      <span class="engine soon"><b>DuckDB</b> · 规划中</span>
-    </div>
-    <p class="lede" style="margin-top:26px">Neptune 属于实验性支持:已提供 openCypher 端点接入,真实 AWS/IAM 行为尚未完成发布验收。本地空端点不执行或存储图数据。已验证环境、持久化限制和错误码详见<a href="https://github.com/yiminspace/quarry/blob/main/COMPATIBILITY.md">支持与接口契约</a>。</p>
-    <div class="grid2">
-      <div class="card">
-        <h3><span class="ico">⌁</span> 真类库,可 import</h3>
-        <p>可用 <code>quarry-service::QuarryService</code> 嵌入执行内核，用 <code>quarry-cli::run_from</code> 嵌入 CLI，或用 <code>quarry-cli::run_gui_from</code> 嵌入本机工作台。宿主应用构建并分发自己的二进制。</p>
-      </div>
-      <div class="card">
-        <h3><span class="ico">▣</span> 自己选择运行位置</h3>
-        <p>Quarry 的本机 GUI 绑定 localhost。本地工作区可离线使用，已注册的云端连接沿用你的平台账号授权。模型请求发往你配置的服务。可用 <code>QUARRY_UPDATE_CHECK=0</code> 关闭 GitHub Release 更新检查。</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section id="roadmap">
-  <div class="wrap">
-    <div class="eyebrow">路线图</div>
-    <h2>接下来往哪走</h2>
-    <div class="roadmap">
-      <div class="rm"><b>DuckDB 引擎</b> 规划中；SQLite 已支持</div>
-      <div class="rm"><b>结果契约列类型</b> 覆盖全部引擎</div>
-      <div class="rm"><b>跨环境 diff</b> 对比环境间的 schema 与数据</div>
-      <div class="rm"><b>写操作审计日志</b> 谁在哪跑了什么、什么时候</div>
-      <div class="rm"><b>Quarry 2</b> 原生二进制与内嵌 GUI</div>
-      <div class="rm"><b>共享 SQL / 跨设备同步</b> 托管集成暂未提供</div>
-    </div>
-    <div class="cta-row" style="margin-top:40px">
-      <div class="install">
-        <span class="dollar">$</span><span>curl -fsSL https://yiminspace.github.io/<wbr>quarry/<wbr>install.sh | sh</span>
-        <button onclick="navigator.clipboard.writeText('curl -fsSL https://yiminspace.github.io/quarry/install.sh | sh');this.textContent='✓';setTimeout(()=>this.textContent='⧉',1200)" title="复制">⧉</button>
-      </div>
-      <a class="btn btn-copper" href="https://github.com/yiminspace/quarry">在 GitHub 看源码</a>
+      <a class="btn btn-copper" href="https://github.com/yiminspace/quarry/blob/main/docs/hosting.zh-CN.md">查看部署指南</a>
+      <a href="https://github.com/yiminspace/quarry/blob/main/crates/quarry-service/examples/embedded_host.rs">Rust 嵌入示例</a>
     </div>
   </div>
 </section>
 
 <footer>
   <div class="wrap">
-    <span>Quarry · MIT 协议</span>
-    <span><a href="https://github.com/yiminspace/quarry">GitHub</a> · <a href="index.html">English</a> · <a href="https://github.com/yiminspace/quarry/blob/main/CHANGELOG.md">更新日志</a></span>
+    <span>Quarry · MIT · macOS / Linux</span>
+    <span><a href="https://github.com/yiminspace/quarry/blob/main/docs/install.md">安装指南</a> · <a href="https://github.com/yiminspace/quarry/releases">下载与校验和</a> · <a id="roadmap" href="https://github.com/yiminspace/quarry/blob/main/CHANGELOG.md">更新日志</a> · <a href="index.html">English</a></span>
   </div>
 </footer>
 
