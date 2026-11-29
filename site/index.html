@@ -116,6 +116,7 @@
   .ok { color: var(--green); } .err { color: var(--red); } .key { color: var(--blue); } .num { color: var(--amber); }
 
   /* sections */
+  h2[id] { scroll-margin-top: 72px; }
   section { padding: 84px 0; border-top: 1px solid var(--line); }
   .eyebrow { font-size: 12.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--copper-hi); margin-bottom: 12px; }
   h2 { font-size: 30px; letter-spacing: -.015em; margin-bottom: 16px; }
@@ -124,7 +125,6 @@
           border-radius: 12px; box-shadow: 0 24px 60px rgba(0,0,0,.45); }
 
   .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 36px; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 36px; }
   .card {
     background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; padding: 22px;
   }
@@ -134,12 +134,6 @@
 
   /* faces diagram */
   .faces { display: grid; grid-template-columns: 1fr auto 1fr; gap: 26px; align-items: center; margin-top: 40px; }
-  .kernel {
-    background: linear-gradient(160deg, rgba(201,128,63,.14), rgba(201,128,63,.05));
-    border: 1px solid var(--copper-dim); border-radius: 14px; padding: 26px 22px; text-align: center;
-  }
-  .kernel .mono { color: var(--copper-hi); font-size: 15px; font-weight: 600; }
-  .kernel p { color: var(--dim); font-size: 13.5px; margin-top: 8px; }
   .face-col { display: flex; flex-direction: column; gap: 12px; }
   .face {
     background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px;
@@ -147,45 +141,22 @@
   }
   .face .mono { color: var(--text); }
   .face .tag { font-size: 12px; color: var(--faint); }
-  .face.soon { border-style: dashed; opacity: .75; }
   .arrow { color: var(--copper-dim); font-size: 22px; text-align: center; }
 
   /* code panes */
-  .codes { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 36px; }
   .code-pane { background: #101216; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
   .code-pane .head { padding: 9px 15px; font-family: var(--mono); font-size: 12px; color: var(--faint); background: var(--bg2); border-bottom: 1px solid var(--line); }
   .code-pane pre { padding: 15px 17px; font-size: 13px; line-height: 1.6; overflow-x: auto; color: var(--dim); }
   .code-pane .s { color: var(--green); } .code-pane .k { color: var(--blue); } .code-pane .c { color: var(--faint); font-style: italic; }
-  .code-pane .cp { color: var(--copper-hi); }
-
-  /* exit codes */
-  .exits { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 30px; }
-  .exit { background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 15px 17px; }
-  .exit .code { font-family: var(--mono); font-size: 22px; font-weight: 700; }
-  .exit .name { font-size: 13px; color: var(--dim); margin-top: 3px; }
-  .exit.e0 .code { color: var(--green); } .exit.e2 .code { color: var(--amber); }
-  .exit.e3 .code { color: var(--blue); } .exit.e8 .code { color: var(--red); }
 
   /* engines */
-  .engines { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 26px; }
+  .preview-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 26px; }
+  .engines { display: flex; gap: 8px; flex-wrap: wrap; }
   .engine {
     font-family: var(--mono); font-size: 13.5px; padding: 8px 15px; border-radius: 999px;
     background: var(--bg2); border: 1px solid var(--line); color: var(--dim);
   }
   .engine b { color: var(--text); font-weight: 600; }
-  .engine.soon { border-style: dashed; opacity: .7; }
-
-  /* manifesto */
-  .manifesto {
-    margin-top: 48px; border-left: 3px solid var(--copper); padding: 6px 0 6px 24px;
-    font-size: 21px; line-height: 1.55; color: var(--text); max-width: 62ch; font-weight: 500;
-  }
-  .manifesto .dim { color: var(--dim); }
-
-  /* roadmap */
-  .roadmap { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 32px; }
-  .rm { background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 14px 17px; font-size: 14px; color: var(--dim); }
-  .rm b { color: var(--text); display: block; margin-bottom: 3px; font-weight: 600; }
 
   footer { border-top: 1px solid var(--line); padding: 36px 0 48px; color: var(--faint); font-size: 14px; }
   footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
@@ -193,10 +164,15 @@
   @media (max-width: 900px) {
     .hero .wrap { grid-template-columns: 1fr; }
     h1 { font-size: 36px; }
-    .grid3, .roadmap, .codes, .grid2 { grid-template-columns: 1fr; }
-    .exits { grid-template-columns: 1fr 1fr; }
+    .grid3 { grid-template-columns: 1fr; }
     .faces { grid-template-columns: 1fr; }
     .arrow { transform: rotate(90deg); }
+  }
+  @media (max-width: 480px) {
+    .card { min-width: 0; overflow-wrap: anywhere; }
+    .showcase { padding: 0 0 0 12px; }
+    .showcase .term { position: relative; width: 94%; margin: -22px 0 0 -12px; }
+    .showcase .term pre { white-space: pre-wrap; overflow-wrap: anywhere; }
   }
 </style>
 </head>
@@ -206,10 +182,8 @@
   <div class="wrap">
     <a class="logo" href="#"><span class="q">Q</span> Quarry</a>
     <div class="links">
-      <a href="#why">Why</a>
-      <a href="#gui">GUI</a>
-      <a href="#faces">Faces</a>
-      <a href="#rails">Safety</a>
+      <a href="#why">Query safety</a>
+      <a href="#gui">Workbench</a>
       <a href="#workspace">Workspace</a>
       <a href="#hosting">Hosting</a>
       <a href="zh.html">中文</a>
@@ -223,26 +197,25 @@
     <div>
       <span class="kicker">Open source · MIT · Native Rust</span>
       <h1>The database workbench<br>built for the <span class="c">AI&nbsp;era</span></h1>
-      <p class="sub">One native database kernel for people, scripts and agents. Browse local workspaces and registered cloud connections in one catalog, with CLI and GUI access. Embed the Rust libraries or host the workbench with your own IAM.</p>
+      <p class="sub">Explore a database in your browser, save the SQL in your workspace, and run it again from a script or an AI agent. Quarry gives all three the same connections, queries and read-only defaults.</p>
       <div class="cta-row">
         <div class="install">
           <span class="dollar">$</span><span id="installcmd">curl -fsSL https://yiminspace.github.io/<wbr>quarry/<wbr>install.sh | sh</span>
           <button onclick="navigator.clipboard.writeText('curl -fsSL https://yiminspace.github.io/quarry/install.sh | sh');this.textContent='✓';setTimeout(()=>this.textContent='⧉',1200)" title="Copy">⧉</button>
         </div>
-        <p>Native Rust · <a href="https://github.com/yiminspace/quarry/releases">Downloads and checksums</a> · <a href="https://github.com/yiminspace/quarry/blob/main/docs/install.md">Install, update or migrate</a></p>
-        <p>Once installed from a release that supports self-update, Quarry checks for stable updates in the background. Run <code>qy update</code> to update on demand.</p>
-        <a class="btn btn-copper" href="https://github.com/yiminspace/quarry">Star on GitHub</a>
-        <a href="#hosting">Integrate into your platform →</a>
+        <a class="btn btn-copper" href="https://github.com/yiminspace/quarry/blob/main/README.md#quickstart">Try the SQLite quickstart</a>
+        <a href="#hosting">Host Quarry for your team</a>
       </div>
     </div>
     <div class="showcase">
       <img class="shot-hero" src="assets/gui-dark.png?v=020" alt="Quarry GUI — data grid with env switcher and multi-tab editor">
       <div class="term">
-        <div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="term-title">agent session</span></div>
-        <pre><span class="p1">$</span> <span class="cmd">qy exec shop --sql "select …" --format json</span>
-<span class="ok">✓ exit 0</span> <span class="out">— auto LIMIT applied</span>
+        <div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="term-title">SQLite quickstart</span></div>
+        <pre><span class="p1">$</span> <span class="cmd">qy --workspace "$demo" run open_orders</span>
+<span class="ok">✓ exit 0</span> <span class="out">[{"open_orders":2}]</span>
 
-<span class="p1">$</span> <span class="cmd">qy exec shop --sql "delete from orders"</span>
+<span class="p1">$</span> <span class="cmd">qy --workspace "$demo" exec shop \
+  --sql "DELETE FROM orders"</span>
 <span class="err">✗ exit 8</span> <span class="out">— blocked without --write</span></pre>
       </div>
     </div>
@@ -252,46 +225,37 @@
 <section id="why">
   <div class="wrap">
     <div class="eyebrow">Why Quarry</div>
-    <h2>Agents need different guarantees than humans</h2>
-    <p class="lede">DBeaver, TablePlus, pgAdmin — great tools, all designed for a person clicking. But more and more queries are run by AI agents, in skills, scripts, and CI. An agent can't "be careful". The tool has to be.</p>
+    <h2 id="rails">Give agents predictable database access</h2>
     <div class="grid3">
       <div class="card">
-        <h3><span class="ico">{}</span> Results a machine can parse</h3>
-        <p>GUI/MCP/Rust return <code>{columns, rows, rowCount, truncated, elapsedMs, engine, sql}</code>; CLI JSON returns row arrays — a stable, structured contract. No screen-scraping, no prose parsing.</p>
+        <h3><span class="ico" aria-hidden="true">{}</span> Structured results</h3>
+        <p>The CLI prints a JSON array of rows. MCP also reports column names, elapsed time and whether the result was truncated.</p>
       </div>
       <div class="card">
-        <h3><span class="ico">▣</span> Rails that live in the kernel</h3>
-        <p>Query entry points share read-only defaults and row caps. Write authorization is explicit: CLI and MCP add prod confirmation; Rust callers supply their own authorization. The GUI query interface stays read-only.</p>
+        <h3><span class="ico" aria-hidden="true">▣</span> Explicit writes</h3>
+        <p>The browser editor is read-only. CLI writes require <code>--write</code>. MCP writes need server and per-call approval. Production writes require an additional confirmation.</p>
       </div>
       <div class="card">
-        <h3><span class="ico">±</span> Deterministic error contract</h3>
-        <p>CLI query exit codes distinguish success, connection/execution failures and safety blocks. Parameter and command-specific errors have their own meanings; GUI/MCP/Rust expose structured errors. See the contract below.</p>
+        <h3><span class="ico" aria-hidden="true">±</span> Exit codes for scripts</h3>
+        <p>A successful query exits with <code>0</code>. A blocked write exits with <code>8</code>, so a script can handle the two cases separately. <a href="https://github.com/yiminspace/quarry/blob/main/COMPATIBILITY.md">All exit codes</a></p>
       </div>
     </div>
-    <p class="manifesto">We didn't bolt a chatbot onto a database GUI.<br><span class="dim">Your agent already is one — Quarry gives it a safe socket into your data.</span></p>
   </div>
 </section>
 
 <section id="gui">
   <div class="wrap">
-    <div class="eyebrow">The human face</div>
-    <h2>And a real workbench for you</h2>
-    <p class="lede"><code>qy gui</code> opens the bundled web workbench with grouped connections, schema browsing, SQL tabs, completion, EXPLAIN and searchable history. Inspect JSON and Redis keys, export CSV or JSON, and switch between light and dark themes in English or Chinese. In pure local mode, drafts and bounded result snapshots stay in browser storage.</p>
-    <div class="grid3">
-      <div class="card">
-        <h3><span class="ico">✦</span> A SQL assistant beside the editor</h3>
-        <p>Explain, generate or revise SQL with table metadata as context. A proposal can update the editor, and you can restore the previous SQL. Running a query remains a separate action.</p>
+    <div class="eyebrow">Browser workbench</div>
+    <h2>From schema to results</h2>
+    <p class="lede">Open <code>qy gui</code> to browse local and authorized cloud databases together. Write SQL beside the schema, ask the assistant to explain a query, or export the results as CSV or JSON. Production connections start with auto-run off.</p>
+    <div class="preview-tools">
+      <div class="engines">
+        <span class="engine"><b>PostgreSQL</b></span>
+        <span class="engine"><b>MySQL</b></span>
+        <span class="engine"><b>SQLite</b></span>
+        <span class="engine"><b>Redis</b></span>
+        <a class="engine" href="https://github.com/yiminspace/quarry/blob/main/COMPATIBILITY.md"><b>Neptune</b> · experimental</a>
       </div>
-      <div class="card">
-        <h3><span class="ico">▣</span> Keep control of your drafts</h3>
-        <p>Opening a table preserves hand-written SQL. Connections explicitly marked as production start with Auto-run off; enabling it is a deliberate choice for that target.</p>
-      </div>
-      <div class="card">
-        <h3><span class="ico">⇄</span> Results follow the active tab</h3>
-        <p>The grid and exports use the current tab's result. Overlapping requests keep the newest result; an older response cannot replace it. Sort, page, inspect and cancel without losing the target.</p>
-      </div>
-    </div>
-    <div style="display:flex;justify-content:flex-end;margin-top:34px">
       <button id="shotTheme" onclick="const i=document.getElementById('guiShot');const d=i.src.includes('gui-dark');i.src=d?'assets/gui-light.png?v=020':'assets/gui-dark.png?v=020';this.textContent=d?'◐ Dark theme':'◑ Light theme'"
         style="background:var(--bg2);border:1px solid var(--line);border-radius:8px;color:var(--dim);padding:7px 14px;font-size:13px;cursor:pointer">◑ Light theme</button>
     </div>
@@ -299,24 +263,25 @@
   </div>
 </section>
 
-<section id="faces">
+<section id="workspace">
   <div class="wrap">
-    <div class="eyebrow">Architecture</div>
-    <h2>One core, many faces</h2>
-    <p class="lede">Connection management, query execution, schema introspection, and safety rails live in one importable kernel. Everything else is a thin shell. Shared fixes benefit the query interfaces; each interface defines its own authorization and error presentation.</p>
+    <div class="eyebrow">Workspace</div>
+    <h2 id="faces">Save a query for the next time you need it</h2>
+    <p class="lede">A workspace holds connections in <code>connections.toml</code> and saved queries in <code>.sql</code> files. Check this open-orders query into your project and keep database credentials local.</p>
     <div class="faces">
-      <div class="kernel">
-        <div class="mono">quarry-core</div>
-        <p>connections · execution · introspection · safety rails · result contract</p>
+      <div class="code-pane">
+        <div class="head">queries/shop/open_orders.sql</div>
+        <pre><span class="c">-- @name: open_orders
+-- @db: shop</span>
+<span class="k">SELECT</span> COUNT(*) <span class="k">AS</span> open_orders
+<span class="k">FROM</span> orders
+<span class="k">WHERE</span> status = <span class="s">'open'</span>;</pre>
       </div>
-      <div class="arrow">→</div>
+      <div class="arrow" aria-hidden="true">→</div>
       <div class="face-col">
-        <div class="face"><span class="mono">qy</span> <span class="tag">CLI — humans &amp; scripts</span></div>
-        <div class="face"><span class="mono">qy gui</span> <span class="tag">local web GUI — humans</span></div>
-        <div class="face"><span class="mono">qy mcp</span> <span class="tag">MCP server — agents, natively</span></div>
-        <div class="face"><span class="mono">skill</span> <span class="tag">Claude Code &amp; friends</span></div>
-        <div class="face"><span class="mono">Rust crates</span> <span class="tag">embed directly in your app or CLI</span></div>
-        <div class="face"><span class="mono">quarry-server</span> <span class="tag">hosted web workbench with IAM</span></div>
+        <div class="face"><code class="mono">qy gui</code><span class="tag">Open the query in the editor</span></div>
+        <div class="face"><code class="mono">qy run open_orders</code><span class="tag">Read the result from a script</span></div>
+        <div class="face"><code class="mono">qy mcp</code><span class="tag">Let an agent run it by name</span></div>
       </div>
     </div>
   </div>
@@ -324,138 +289,20 @@
 
 <section id="hosting">
   <div class="wrap">
-    <div class="eyebrow">Hosted workbench · one Docker image</div>
-    <h2>Your IAM, your databases, the same workbench</h2>
-    <p class="lede">Run the official Docker image with one configuration file for the GUI, sign-in, read-only API and query execution. Choose the built-in administrator or your platform's identity provider.</p>
-    <div class="grid2">
-      <div class="card">
-        <h3><span class="ico">▣</span> Host-controlled read-only access</h3>
-        <p>Expose only registered resources. Every remote query, metadata operation, cancellation and schema export checks live IAM permission and resource access. Database credentials stay on the server.</p>
-      </div>
-      <div class="card">
-        <h3><span class="ico">⌁</span> Open the hosted workbench in a browser</h3>
-        <p>Sign in to query authorized server connections. Drafts and SQL history stay in account-scoped browser storage. Query results stay on the open page. A cached workbench can reopen for editing offline.</p>
-      </div>
-      <div class="card">
-        <h3><span class="ico">▤</span> Deploy a versioned image</h3>
-        <p>The image includes the compiled web assets and query service. Configure connections, reader grants and sign-in, then deploy a tested image. Upgrade the hosted workbench by deploying a newer image.</p>
-      </div>
-    </div>
-    <p class="lede" style="margin-top:26px">Remote queries send SQL to your host; the assistant sends required context to the configured model gateway. Their retention follows host policy. Hosted shared SQL, cloud personal history and cross-device sync are not included.</p>
+    <div class="eyebrow">Self-hosting</div>
+    <h2>Give your team read-only database access</h2>
+    <p class="lede">Deploy the official Docker image. Sign in with the built-in administrator or your existing identity provider. Grant read-only access per database and keep database credentials on the server.</p>
     <div class="cta-row" style="margin-top:26px">
-      <a class="btn btn-copper" href="https://github.com/yiminspace/quarry/blob/main/docs/hosting.md">Deploy the hosted workbench</a>
-      <span class="lede">One image, one configuration file; built-in or existing-platform sign-in.</span>
-    </div>
-  </div>
-</section>
-
-<section id="rails">
-  <div class="wrap">
-    <div class="eyebrow">Safety rails</div>
-    <h2>Read-only by default. Escalation is explicit and graduated.</h2>
-    <p class="lede">CLI writes require <code>--write</code>; production targets also require confirmation or <code>--yes</code>. MCP writes need server and per-call opt-in, plus <code>confirm_prod</code> for production. Rust callers supply explicit write authorization; GUI and hosted queries are read-only. Read queries without an outer LIMIT default to 500 rows; <code>--max-rows 0</code> disables the cap. Utility/locking queries are not rewritten; Redis caps after receipt. Production protection follows the connection's explicit classification, not its environment name.</p>
-    <div class="exits">
-      <div class="exit e0"><div class="code">0</div><div class="name">success — rows optional</div></div>
-      <div class="exit e2"><div class="code">2</div><div class="name">connection / CLI syntax error</div></div>
-      <div class="exit e3"><div class="code">3</div><div class="name">query execution error</div></div>
-      <div class="exit e8"><div class="code">8</div><div class="name">safety block</div></div>
-    </div>
-  </div>
-</section>
-
-<section id="workspace">
-  <div class="wrap">
-    <div class="eyebrow">Workspace as code</div>
-    <h2>Your connections and queries are files, not clicks</h2>
-    <p class="lede">In standalone mode, a workspace is a directory: <code>connections.toml</code> plus named queries as plain <code>.sql</code> files with metadata headers. Version query files and credential-free configuration templates in <em>your</em> repo; keep real connection credentials local. Quarry aggregates multiple workspaces into one view. These local query files are separate from hosted personal history; a hosted shared-query library is not implemented.</p>
-    <div class="codes">
-      <div class="code-pane">
-        <div class="head">connections.toml</div>
-        <pre><span class="cp">[shop_dev]</span>
-<span class="k">url</span>    = <span class="s">"postgresql://user:password@dev.example.com:5432/shop"</span>
-<span class="k">db</span>     = <span class="s">"shop"</span>
-<span class="k">env</span>    = <span class="s">"dev"</span>
-
-<span class="cp">[shop_prod]</span>
-<span class="k">url</span>    = <span class="s">"postgresql://user:password@prod.example.com:5432/shop"</span>
-<span class="k">db</span>     = <span class="s">"shop"</span>
-<span class="k">env</span>    = <span class="s">"prod"</span>
-<span class="k">production</span> = <span class="k">true</span>
-
-<span class="cp">[internal_db]</span>
-<span class="k">url</span>      = <span class="s">"postgresql://user:password@127.0.0.1:5432/appdb"</span>
-<span class="k">ssh_host</span> = <span class="s">"bastion.example.com"</span>  <span class="c"># auto tunnel</span></pre>
-      </div>
-      <div class="code-pane">
-        <div class="head">queries/shop/recent_orders.sql</div>
-        <pre><span class="c">-- @name: recent_orders
--- @db: shop
--- @desc: Latest orders with customer names
--- @param: days (int, default=7)</span>
-<span class="k">SELECT</span> o.id, c.name, o.amount, o.status
-<span class="k">FROM</span> orders o <span class="k">JOIN</span> customers c <span class="k">ON</span> c.id = o.customer_id
-<span class="k">WHERE</span> o.created_at &gt; now() - make_interval(days =&gt; <span class="cp">:days</span>)
-<span class="k">ORDER BY</span> o.created_at <span class="k">DESC</span>;</pre>
-      </div>
-    </div>
-    <p class="lede" style="margin-top:26px">Same logical database across dev / staging / prod folds into an <b>env-set</b> — one saved query runs against any environment: <code class="mono">qy run recent_orders --env prod</code>.</p>
-  </div>
-</section>
-
-<section>
-  <div class="wrap">
-    <div class="eyebrow">Engines &amp; footprint</div>
-    <h2>Nearly zero dependencies</h2>
-    <p class="lede">A native Rust executable with embedded GUI and database drivers. Install on macOS or Linux on arm64 and x86_64. The installer-managed binary updates with <code>qy update</code>. SSH, Docker and schema sync use system tools when needed.</p>
-    <div class="engines">
-      <span class="engine"><b>PostgreSQL</b> · native SQLx</span>
-      <span class="engine"><b>MySQL</b> · native SQLx</span>
-      <span class="engine"><b>Redis</b> · native redis-rs</span>
-      <span class="engine"><b>Neptune</b> · experimental openCypher</span>
-      <span class="engine"><b>SSH tunnels</b> · system ssh</span>
-      <span class="engine"><b>SQLite</b> · bundled</span>
-      <span class="engine soon"><b>DuckDB</b> · planned</span>
-    </div>
-    <p class="lede" style="margin-top:26px">Neptune is experimental: the openCypher endpoint integration is available, but real AWS/IAM behavior has not completed release acceptance. The local empty endpoint does not execute or store graph data. See the <a href="https://github.com/yiminspace/quarry/blob/main/COMPATIBILITY.md">support and interface contract</a> for tested environments, persistence limits and error codes.</p>
-    <div class="grid2">
-      <div class="card">
-        <h3><span class="ico">⌁</span> A real library, importable</h3>
-        <p>Embed the execution kernel with <code>quarry-service::QuarryService</code>, the CLI with <code>quarry-cli::run_from</code>, or the localhost workbench with <code>quarry-cli::run_gui_from</code>. The embedding application builds and ships its own binary.</p>
-      </div>
-      <div class="card">
-        <h3><span class="ico">▣</span> Choose where it runs</h3>
-        <p>Quarry binds the native GUI to localhost. Local workspaces stay available offline, and registered cloud access uses your platform account. Model requests use your configured provider. Disable GitHub release checks with <code>QUARRY_UPDATE_CHECK=0</code>.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section id="roadmap">
-  <div class="wrap">
-    <div class="eyebrow">Roadmap</div>
-    <h2>Where this is going</h2>
-    <div class="roadmap">
-      <div class="rm"><b>DuckDB engine</b> planned; SQLite is already available</div>
-      <div class="rm"><b>Column types</b> in the result contract for all engines</div>
-      <div class="rm"><b>Cross-env diff</b> compare schema &amp; data across environments</div>
-      <div class="rm"><b>Write audit log</b> who ran what, where, when</div>
-      <div class="rm"><b>Quarry 2</b> native binaries and embedded GUI</div>
-      <div class="rm"><b>Shared SQL &amp; cross-device sync</b> not available in hosted integration</div>
-    </div>
-    <div class="cta-row" style="margin-top:40px">
-      <div class="install">
-        <span class="dollar">$</span><span>curl -fsSL https://yiminspace.github.io/<wbr>quarry/<wbr>install.sh | sh</span>
-        <button onclick="navigator.clipboard.writeText('curl -fsSL https://yiminspace.github.io/quarry/install.sh | sh');this.textContent='✓';setTimeout(()=>this.textContent='⧉',1200)" title="Copy">⧉</button>
-      </div>
-      <a class="btn btn-copper" href="https://github.com/yiminspace/quarry">View source on GitHub</a>
+      <a class="btn btn-copper" href="https://github.com/yiminspace/quarry/blob/main/docs/hosting.md">Deployment guide</a>
+      <a href="https://github.com/yiminspace/quarry/blob/main/crates/quarry-service/examples/embedded_host.rs">Rust embedding example</a>
     </div>
   </div>
 </section>
 
 <footer>
   <div class="wrap">
-    <span>Quarry · MIT License</span>
-    <span><a href="https://github.com/yiminspace/quarry">GitHub</a> · <a href="zh.html">中文</a> · <a href="https://github.com/yiminspace/quarry/blob/main/CHANGELOG.md">Changelog</a></span>
+    <span>Quarry · MIT · macOS / Linux</span>
+    <span><a href="https://github.com/yiminspace/quarry/blob/main/docs/install.md">Installation</a> · <a href="https://github.com/yiminspace/quarry/releases">Downloads and checksums</a> · <a id="roadmap" href="https://github.com/yiminspace/quarry/blob/main/CHANGELOG.md">Changelog</a> · <a href="zh.html">中文</a></span>
   </div>
 </footer>
 

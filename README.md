@@ -1,91 +1,84 @@
-# Quarry 2
+# Quarry
 
-A native database workbench: one reusable Rust kernel, CLI, browser GUI and MCP.
-PostgreSQL, MySQL, SQLite, Redis and experimental Neptune; explicit query/write
-policies, SSH tunnels, saved queries, local Docker services and a SQL assistant.
+A database workbench for developers and their AI agents. Save a SQL query once, inspect its rows in the browser, run it from a script, or ask an agent to run it by name. All three use the database connections and SQL files in the same workspace.
 
-## Install
+[Website](https://yiminspace.github.io/quarry/) · [Quickstart](#quickstart) · [Self-hosting](docs/hosting.md) · [简体中文](README.zh-CN.md)
 
-Quarry 2.x ships as a native Rust executable.
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="site/assets/gui-en-light.png">
+  <img src="site/assets/gui-en-dark.png" alt="The Quarry workbench running open_orders on the shop database and returning two open orders">
+</picture>
+
+<a id="quickstart"></a>
+
+## Run your first saved query
+
+**Install Quarry** on macOS or Linux with an arm64 or x86_64 processor. The native executable includes the browser workbench and database drivers.
 
 ```sh
 curl -fsSL https://yiminspace.github.io/quarry/install.sh | sh
-qy --version
-qy gui
 ```
 
-Or download a native archive and SHA256SUMS from [GitHub Releases](https://github.com/yiminspace/quarry/releases).
-The native executable needs neither Python nor a Rust toolchain. Supported:
-macOS/Linux arm64/x86_64; Linux glibc 2.28+. See [install and upgrade](docs/install.md).
+The installer puts `qy` in `~/.local/bin`. Add that directory to your `PATH` if your shell cannot find it. For platform requirements, archive checksums and updates, see the [installation guide](docs/install.md).
 
-Installer-managed copies can download new stable versions in the background.
-The next launch activates the verified update. Run `qy update` to update now.
-
-## Use
-
-Run `qy gui stop` from another terminal to shut down the local standalone GUI.
-Use the same `--config`, `--workspace`, `--host`, and `--port` overrides as at
-launch. If you started with `--port 0`, use the port in the printed GUI URL.
+**How many orders are open?** With the `sqlite3` command installed, create a temporary workspace and a three-row database. This example runs entirely on your computer.
 
 ```sh
-qy --workspace /path/to/workspace connections
-qy --workspace /path/to/workspace exec shop --env dev --sql 'SELECT 1'
-qy --workspace /path/to/workspace mcp
+demo=$(mktemp -d)
+sqlite3 "$demo/shop.db" <<'SQL'
+CREATE TABLE orders(status TEXT);
+INSERT INTO orders VALUES ('open'), ('shipped'), ('open');
+SQL
+qy --workspace "$demo" connections add shop --url sqlite:///shop.db
 ```
 
-Workspaces contain `connections.toml` and reusable SQL query files. Actual
-credentials remain local. GUI queries stay read-only; CLI writes require
-`--write` and production confirmation. MCP writes require both server and
-request authorization. SQLite opens existing files; it never invents a database
-when a connection path is wrong. Assistant proposals never execute themselves.
-
-Ordinary queries use native database drivers. SSH needs system ssh; Local
-services need Docker, and PostgreSQL schema sync needs pg_dump/psql.
-
-## Rust and Python
-
-Rust owns main and all 2.x distribution. `quarry-core`, `quarry-runtime`,
-`quarry-local`, `quarry-assistant` and `quarry-service` can be embedded directly
-in host applications. [Architecture](docs/rust-migration.md).
-
-For a hosted workbench, the official Docker image serves the GUI, authentication,
-read-only API and execution from one configuration file. Use a built-in
-administrator or configure an existing platform's IAM. Standalone `qy` runs
-locally with its own workspaces.
-See the [hosting guide](docs/hosting.md) for deployment, access grants and offline
-behavior. The Rust SDK remains available for advanced embedding.
-
-Python 1.11.0 is preserved at its tag and the protected `archive/python-1.x`
-branch. Python import APIs do not ship in 2.x. The Python source retained in this
-checkout is a development/test baseline, not a runtime dependency or published
-Python implementation. Existing configuration, saved queries and histories are
-read by Rust. See upgrade instructions before changing installer ownership.
-
-## Build and verify
-
-For frontend development, start the Rust workbench and Vite in separate terminals.
+Save the query as `open_orders` and run it against `shop`.
 
 ```sh
-qy gui --no-browser
+qy --workspace "$demo" save open_orders --db shop \
+  --sql "SELECT COUNT(*) AS open_orders FROM orders WHERE status = 'open'"
+qy --workspace "$demo" run open_orders
 ```
 
-```sh
-cd web
-npm ci
-npm run dev
+```json
+[{"open_orders":2}]
 ```
 
-Open the Vite URL ending in `/quarry/`. Vite reloads frontend changes and forwards
-`/api` to the local Rust workbench on port 8765. If `qy gui` uses a different
-port, start Vite with `QUARRY_DEV_API_PORT=<port> npm run dev`.
+Quarry saved the SQL to `queries/shop/open_orders.sql` in your workspace. Edit that file to change what the browser, scripts and agents run.
 
-For a native build and the existing test workflow:
+## Use the same query elsewhere
+
+| Where | Try it |
+| --- | --- |
+| Browser | Run `qy --workspace "$demo" gui`. Open `open_orders` from the saved queries and run it in the editor. The SQL assistant can suggest changes for you to review. |
+| Script | Run `qy --workspace "$demo" run open_orders --format csv` for a CSV report. The default JSON row array goes to stdout, so a script can read the result directly. |
+| AI agent | Run `printf '%s\n' "$demo"` to get the workspace path. Configure your MCP client to launch `qy` with arguments `["--workspace", "/absolute/path/to/workspace", "mcp"]`, substituting that path. Ask it to run the saved query `open_orders` using Quarry. |
+
+For your own database, define the connection in `connections.toml`. Quarry supports PostgreSQL, MySQL, SQLite and Redis, with experimental Amazon Neptune support. Group connections by environment, or register a provider to see the cloud databases you can access alongside local connections. [Example workspace](examples/workspace) · [Cloud database providers](docs/database-providers.md) · [Database support](COMPATIBILITY.md)
+
+## Control database access
+
+The browser query editor and the MCP `run_saved_query` tool execute read-only queries. CLI writes require `--write`. Connections marked `production = true` also require confirmation. To allow an agent to write through `exec_sql`, start the MCP server with `--write` and authorize the individual call with `write: true`. Production calls additionally require `confirm_prod: true`. [Query permissions and result limits](COMPATIBILITY.md)
+
+For a team, the hosted workbench serves a read-only browser interface from a Docker image. Database credentials stay on the server. Configure access per database and sign in with a built-in administrator or your existing identity provider. [Self-hosting guide](docs/hosting.md)
+
+## Develop and extend
+
+Build the web assets before compiling the Rust executable that embeds them.
 
 ```sh
-cd web && npm ci && npm run build && cd ..
+npm --prefix web ci && npm --prefix web run build
 cargo build --release --locked -p quarry-cli
 cargo test --workspace --all-targets --locked
 ```
 
-[GUI feature matrix](TESTING.md) · [Compatibility](COMPATIBILITY.md) ·
-[Verification boundaries](docs/rust-verification.md) · [中文](README.zh-CN.md)
+<details>
+<summary>Develop the browser workbench with hot reload</summary>
+
+Run `qy gui --no-browser` in one terminal, then `npm --prefix web run dev` in another. Open the Vite URL ending in `/quarry/`. Vite forwards API calls to the Rust workbench on port 8765. If the workbench uses another port, set `QUARRY_DEV_API_PORT` when starting Vite.
+
+Use `qy gui stop` to stop the local workbench. If you set a workspace, config, host or port at launch, pass the same options when stopping it. For `--port 0`, use the port printed at startup.
+
+</details>
+
+[Contributing](CONTRIBUTING.md) · [GUI feature matrix](TESTING.md) · [Rust embedding example](crates/quarry-service/examples/embedded_host.rs) · [MIT license](LICENSE)
