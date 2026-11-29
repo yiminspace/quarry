@@ -2,6 +2,12 @@
 
 A database workbench for developers and their AI agents. Save a SQL query once, inspect its rows in the browser, run it from a script, or ask an agent to run it by name. All three use the database connections and SQL files in the same workspace.
 
+[![Main CI status](https://github.com/yiminspace/quarry/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/yiminspace/quarry/actions/workflows/ci.yml?query=branch%3Amain+event%3Apush)
+[![GUI test matrix](https://img.shields.io/badge/tests-GUI%20matrix-blue)](TESTING.md#gui-feature-matrix)
+[![Downloads for macOS and Linux](https://img.shields.io/badge/downloads-macOS%20%7C%20Linux-blue)](https://github.com/yiminspace/quarry/releases/latest)
+[![Native Rust](https://img.shields.io/badge/Rust-native-b7410e)](Cargo.toml)
+[![MIT license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
 [Website](https://yiminspace.github.io/quarry/) · [Quickstart](#quickstart) · [Self-hosting](docs/hosting.md) · [简体中文](README.zh-CN.md)
 
 <picture>

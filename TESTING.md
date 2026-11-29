@@ -64,17 +64,20 @@ unreachable defensive code (blocking `serve_forever`, `# unreachable` lines afte
 
 ## CI
 
-`.github/workflows/ci.yml` builds the React shell before the Rust applications
-and runs Cargo checks, real-engine tests (Postgres, MySQL and Redis), and the
-browser matrix against native `qy` in headless Chromium. A separate check
-compiles the workspace with the declared minimum Rust version.
+CI starts on ready pull requests and pushes to `main`. The `scope` job checks
+the bilingual README and website links and assets before any database starts.
+Its **Select CI checks** step reports which checks the diff requires.
 
-Direct pull requests into `main` and pushes to `main` can reuse browser
-coverage from a successful CI run on their exact base commit. CI skips only
-Chromium setup and the browser matrix when the diff contains approved Markdown
-documentation or a Cargo version stamp with matching lockfile versions. The
-embedded `CHANGELOG.md` may only add the heading for that version. CI runs the
-browser matrix for other changes and when it cannot verify the diff or base.
+| Change | Additional checks |
+| --- | --- |
+| Project documentation, static website assets, or ordinary notes in the first `[Unreleased]` section | None. These changes finish in the lightweight job. |
+| Workbench frontend, its committed bundle, or its browser test modules, optionally with documentation | Frontend lint, unit tests and build, committed bundle comparison, native `qy` build and the Chromium matrix with PostgreSQL and Redis. |
+| Exact Cargo workspace version stamp with matching lockfile and optional release heading | Native checks with PostgreSQL, MySQL and Redis, plus the minimum Rust toolchain. |
+| Runtime code, changes to released changelog entries, CI infrastructure, or other inputs | Full frontend, native, real-engine, minimum Rust and browser checks. |
+
+CI can reuse coverage only for a verified diff against an exact, successful
+`main` CI commit. Manual runs, reusable workflow calls and unverifiable ranges
+use the full suite. The hosted-image and Pages workflows have their own triggers.
 
 ## The React frontend (`/quarry`)
 

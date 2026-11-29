@@ -20,8 +20,37 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  native:
+  scope:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      profile: ${{ steps.select.outcome == 'success' && steps.select.outputs.profile || 'full' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ github.workflow_ref == job.workflow_ref && github.sha || job.workflow_sha }}
+          fetch-depth: 0
+      - name: Test change detection and release version selection
+        run: |
+          python3 -m unittest discover -s tests -p test_ci_scope.py
+          python3 -m unittest discover -s tests -p test_prepare_native_release.py
+          python3 -m unittest discover -s tests -p test_check_presentation.py
+      - name: Check README and website links and assets
+        run: python3 scripts/check_presentation.py
+      - name: Select CI checks
+        id: select
+        continue-on-error: true
+        env:
+          CI_JOB_WORKFLOW_REF: ${{ job.workflow_ref }}
+          CI_CHECKOUT_REF: ${{ inputs.checkout_ref }}
+          CI_ACTIONS_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci_scope.py
+
+  native:
+    needs: scope
+    if: needs.scope.outputs.profile != 'presentation'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -36,7 +65,7 @@ jobs:
           --health-cmd "pg_isready -U postgres -d quarry_fixture"
           --health-interval 5s --health-timeout 5s --health-retries 20
       mysql:
-        image: mysql:8.4
+        image: ${{ needs.scope.outputs.profile != 'frontend' && 'mysql:8.4' || '' }}
         env:
           MYSQL_ROOT_PASSWORD: fixture-only
           MYSQL_ROOT_HOST: '%'
@@ -53,7 +82,7 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       QUARRY_TEST_POSTGRES_URL: postgres://postgres:fixture-only@127.0.0.1:55322/quarry_fixture
-      QUARRY_TEST_MYSQL_URL: mysql://root:fixture-only@127.0.0.1:3306/quarry_fixture
+      QUARRY_TEST_MYSQL_URL: ${{ needs.scope.outputs.profile != 'frontend' && 'mysql://root:fixture-only@127.0.0.1:3306/quarry_fixture' || '' }}
       QUARRY_TEST_REDIS_URL: redis://127.0.0.1:6379
       QUARRY_TEST_DB_URL: postgresql://postgres:fixture-only@127.0.0.1:55322/quarry_browser
       QUARRY_RUST_BINARY: ${{ github.workspace }}/target/debug/qy
@@ -63,26 +92,23 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.checkout_ref || github.sha }}
-          fetch-depth: 0
-      - name: Check browser coverage rules
-        run: python3 -m unittest discover -s tests -p test_ci_browser_scope.py
-      - name: Check native release version selection
-        run: python3 -m unittest discover -s tests -p test_prepare_native_release.py
-      - name: Determine browser coverage
-        id: browser-scope
-        continue-on-error: true
-        env:
-          CI_JOB_WORKFLOW_REF: ${{ job.workflow_ref }}
-          CI_CHECKOUT_REF: ${{ inputs.checkout_ref }}
-        run: python3 scripts/ci_browser_scope.py
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - name: Build the unchanged React UI
+      - name: Lint, test and build the React workbench
         working-directory: web
         run: npm ci && npm run lint && npm run test:unit && npm run build
+      - name: Verify the committed workbench matches the build
+        if: needs.scope.outputs.profile == 'frontend'
+        run: |
+          changes=$(git status --porcelain --untracked-files=all -- src/quarry/web_dist)
+          if [[ -n "$changes" ]]; then
+            echo "Rebuild and commit the workbench bundle with npm run build in web/."
+            echo "$changes"
+            exit 1
+          fi
       - uses: dtolnay/rust-toolchain@1.98.1
         with:
           components: rustfmt, clippy
@@ -94,34 +120,38 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends postgresql-client redis-tools openssh-client openssl
       - name: Name the disposable schema-sync source
+        if: needs.scope.outputs.profile != 'frontend'
         run: docker rename "${{ job.services.postgres.id }}" quarry-rust-core-pg
       - name: Format and lint
+        if: needs.scope.outputs.profile != 'frontend'
         run: |
           cargo fmt --all --check
           cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Build native applications and test targets
         id: native-build
+        if: needs.scope.outputs.profile != 'frontend'
         run: cargo build --workspace --all-targets --locked
+      - name: Build the native workbench for browser tests
+        if: needs.scope.outputs.profile == 'frontend'
+        run: cargo build --locked --bin qy
       - name: Unit, SQLite, HTTP, runtime and local-process contracts
+        if: needs.scope.outputs.profile != 'frontend'
         run: cargo test --workspace --all-targets --locked
       - name: Real PostgreSQL, MySQL and Redis contracts
         if: ${{ !cancelled() && steps.native-build.outcome == 'success' }}
         run: cargo test -p quarry-core --test remote_contract --locked -- --ignored
       - name: Demonstrate direct library embedding without qy
+        if: needs.scope.outputs.profile != 'frontend'
         run: |
           cargo run -p quarry-core --example embedded_sqlite --locked
           cargo run -p quarry-service --example embedded_host --locked
       - uses: actions/setup-python@v7
-        if: >-
-          ${{ success() &&
-              (steps.browser-scope.outcome != 'success' || steps.browser-scope.outputs.browser_required != 'false') }}
+        if: needs.scope.outputs.profile != 'version'
         with:
           python-version: '3.12'
       - name: Prepare native browser verification
         id: browser-prepare
-        if: >-
-          ${{ success() &&
-              (steps.browser-scope.outcome != 'success' || steps.browser-scope.outputs.browser_required != 'false') }}
+        if: needs.scope.outputs.profile != 'version'
         run: |
           # Prefer Ubuntu's HTTPS archive and keep Azure as a fallback on this runner image.
           mirrors=/etc/apt/apt-mirrors.txt
@@ -145,7 +175,8 @@ jobs:
           -m browser -q
 
   minimum-rust:
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    needs: scope
+    if: needs.scope.outputs.profile != 'presentation' && needs.scope.outputs.profile != 'frontend'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

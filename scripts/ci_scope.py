@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decide whether a verified Git change can reuse browser coverage."""
+"""Choose CI checks for a verified Git change against a successful main commit."""
 from collections.abc import Callable, Mapping
 from datetime import date
 from http.client import HTTPException
@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 import tomllib
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -16,6 +17,18 @@ ROOT_DOCS = frozenset({
     "AGENTS.md", "ARCHITECTURE.zh-CN.md", "CLAUDE.md", "CODE_OF_CONDUCT.md",
     "COMPATIBILITY.md", "CONTRIBUTING.md", "README.md", "README.zh-CN.md",
     "SECURITY.md", "TESTING.md",
+})
+SITE_ASSETS = frozenset({
+    ".css", ".gif", ".html", ".ico", ".jpeg", ".jpg", ".js", ".png", ".svg",
+    ".webp", ".woff", ".woff2",
+})
+WEB_CONFIG = frozenset({
+    "web/eslint.config.js", "web/index.html", "web/package-lock.json", "web/package.json",
+    "web/tsconfig.json", "web/tsconfig.node.json", "web/vite.config.ts",
+})
+BROWSER_TESTS = frozenset({
+    "tests/test_gui_browser.py", "tests/test_gui_browser_features.py",
+    "tests/test_gui_react_app.py", "tests/test_gui_visual.py",
 })
 CARGO_FILES = frozenset({"Cargo.toml", "Cargo.lock"})
 WORKSPACE_PACKAGES = frozenset({
@@ -107,6 +120,31 @@ def is_document(path: str) -> bool:
     return path in ROOT_DOCS or (path.startswith("docs/") and path.endswith(".md"))
 
 
+def is_presentation(path: str) -> bool:
+    return is_document(path) or (path.startswith("site/") and Path(path).suffix in SITE_ASSETS)
+
+
+def is_frontend(path: str) -> bool:
+    return (
+        path in WEB_CONFIG or path in BROWSER_TESTS
+        or path.startswith(("web/src/", "web/public/", "src/quarry/web_dist/"))
+    )
+
+
+def unreleased_notes_only(root: Path, base: str, head: str) -> bool:
+    def surrounding_sections(commit: str) -> tuple[str, str]:
+        # The embedded Rust changelog parser starts or ends a release at a line beginning "## ".
+        # Require the first such heading to be canonical and compare all bytes outside its notes.
+        text = git(root, "show", f"{commit}:{CHANGELOG}").decode("utf-8")
+        prefix, marker, remainder = text.partition(UNRELEASED.decode())
+        if not marker or re.search(r"^## ", prefix, re.MULTILINE):
+            raise ValueError("missing initial Unreleased section")
+        following = re.search(r"^## ", remainder, re.MULTILINE)
+        return prefix, remainder[following.start():] if following else ""
+
+    return surrounding_sections(base) == surrounding_sections(head)
+
+
 def version_order(version: str) -> tuple[int, int, int, bool, int]:
     match = re.fullmatch(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-rc\.([1-9]\d*))?", version)
     if not match:
@@ -172,11 +210,21 @@ def green_main_predecessor(repository: str, commit: str) -> bool:
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
         return False
     query = urlencode({"branch": "main", "event": "push", "head_sha": commit, "per_page": 1})
-    request = Request(
-        f"https://api.github.com/repos/{repository}/actions/workflows/ci.yml/runs?{query}",
-        headers={"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2026-03-10"},
-    )
-    with urlopen(request, timeout=10) as response:
+    url = f"https://api.github.com/repos/{repository}/actions/workflows/ci.yml/runs?{query}"
+    headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2026-03-10"}
+    request = Request(url, headers=headers)
+    if token := os.environ.get("CI_ACTIONS_TOKEN"):
+        # Scope the token to this request on api.github.com.
+        request.add_unredirected_header("Authorization", f"Bearer {token}")
+    try:
+        response = urlopen(request, timeout=10)
+    except HTTPError as error:
+        if not token or error.code not in {401, 403}:
+            raise
+        # Public runs are also readable when the caller's token lacks Actions access.
+        error.close()
+        response = urlopen(Request(url, headers=headers), timeout=10)
+    with response:
         result = json.load(response)
     match result:
         case {"workflow_runs": [{"head_sha": sha, "head_branch": "main", "event": "push",
@@ -185,38 +233,47 @@ def green_main_predecessor(repository: str, commit: str) -> bool:
     return False
 
 
-def browser_scope(
+def ci_scope(
     root: Path,
     environment: Mapping[str, str],
     event: object,
     predecessor_green: Callable[[str, str], bool] = green_main_predecessor,
-) -> tuple[bool, str]:
+) -> tuple[str, str]:
     try:
         revisions = verified_range(root, environment, event)
         if revisions is None:
-            return True, "no verified direct Git change range"
+            return "full", "no verified direct Git change range"
         base, head = revisions
 
         files = changed_files(root, base, head)
         if not files:
-            return True, "no supported changed files"
-        if all(is_document(path) for path in files):
-            reason = "documentation-only change"
-        elif (
+            return "full", "no supported changed files"
+        if "docs/install.md" in files:
+            # Every native archive ships this file.
+            git(root, "cat-file", "-e", f"{head}:docs/install.md")
+        if (
             CARGO_FILES <= files
             and all(is_document(path) for path in files - CARGO_FILES - {CHANGELOG})
             and version_only(root, base, head, CHANGELOG in files)
         ):
-            reason = "Cargo version stamp only"
+            profile, reason = "version", "Cargo version stamp only"
         else:
-            return True, "runtime, test, or unrecognized changes"
+            if CHANGELOG in files and not unreleased_notes_only(root, base, head):
+                return "full", "changelog changes outside the initial Unreleased notes"
+            remaining = {path for path in files - {CHANGELOG} if not is_presentation(path)}
+            if not remaining:
+                profile, reason = "presentation", "documentation or static site change"
+            elif all(is_frontend(path) for path in remaining):
+                profile, reason = "frontend", "browser workbench change"
+            else:
+                return "full", "runtime, infrastructure, or unrecognized changes"
 
-        # A green exact base carries browser coverage through each eligible change.
+        # Only inherit coverage from a successful direct main run on this exact base.
         if not predecessor_green(environment["GITHUB_REPOSITORY"], base):
-            return True, "main base has no successful CI"
-        return False, reason
+            return "full", "main base has no successful CI"
+        return profile, reason
     except (HTTPException, KeyError, OSError, TypeError, ValueError, subprocess.SubprocessError):
-        return True, "change scope or predecessor could not be verified"
+        return "full", "change scope or predecessor could not be verified"
 
 
 def main() -> None:
@@ -224,10 +281,10 @@ def main() -> None:
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     except (KeyError, OSError, ValueError):
         event = {}
-    required, reason = browser_scope(Path.cwd(), os.environ, event)
-    print(f"Browser matrix {'required' if required else 'skipped'} ({reason})")
+    profile, reason = ci_scope(Path.cwd(), os.environ, event)
+    print(f"CI profile: {profile} ({reason})")
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
-        print(f"browser_required={str(required).lower()}", file=output)
+        print(f"profile={profile}", file=output)
 
 
 if __name__ == "__main__":
