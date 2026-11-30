@@ -7,7 +7,7 @@ pre-1.0 history followed the earlier development policy.
 
 ## [Unreleased]
 
-- Default the English and Chinese website and workbench previews to the light theme.
+- Default the English and Chinese website to dark and remember the theme selected from the navigation. The homepage hero screenshot matches the site theme. The workbench section preview defaults to the opposite theme and can be toggled independently.
 
 - Refresh the English and Chinese website and READMEs with a hands-on SQLite quickstart showing how to reuse a saved query in the browser, CLI and MCP.
 - Restore README badges linking to main CI, the GUI test matrix, native downloads, the Rust workspace and the MIT license.
