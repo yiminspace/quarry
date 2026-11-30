@@ -17,10 +17,11 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231c1f24'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-size='20' font-weight='bold' fill='%23c47a3d' text-anchor='middle'%3EQ%3C/text%3E%3C/svg%3E">
 <style>
   :root {
-    --bg: #131518; --bg2: #1a1d22; --panel: #1f232a; --line: #2c313a;
-    --text: #e9e5dd; --dim: #9aa0ab; --faint: #6b7280;
-    --copper: #c9803f; --copper-hi: #e09a55; --copper-dim: #8a5a2e;
-    --green: #7fb069; --red: #d16a5a; --blue: #7da7c7; --amber: #d4a24e;
+    color-scheme: light;
+    --bg: #f7f7f3; --bg2: #efeee8; --panel: #fff; --line: #d7d5cb;
+    --text: #242521; --dim: #52534c; --faint: #626359;
+    --copper: #9a5429; --copper-hi: #874620; --copper-dim: #a37250;
+    --green: #3e6234; --red: #a13f35; --blue: #305a81; --amber: #805314;
     --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -61,22 +62,22 @@
   .hero::before {
     content: ""; position: absolute; inset: 0;
     background:
-      radial-gradient(600px 300px at 75% 0%, rgba(201,128,63,.10), transparent 70%),
-      repeating-linear-gradient(0deg, transparent 0 47px, rgba(255,255,255,.018) 47px 48px),
-      repeating-linear-gradient(90deg, transparent 0 47px, rgba(255,255,255,.018) 47px 48px);
+      radial-gradient(600px 300px at 75% 0%, color-mix(in srgb, var(--copper) 8%, transparent), transparent 70%),
+      repeating-linear-gradient(0deg, transparent 0 47px, color-mix(in srgb, var(--text) 4%, transparent) 47px 48px),
+      repeating-linear-gradient(90deg, transparent 0 47px, color-mix(in srgb, var(--text) 4%, transparent) 47px 48px);
     pointer-events: none;
   }
   .hero .wrap { position: relative; display: grid; grid-template-columns: .92fr 1.08fr; gap: 56px; align-items: center; }
   .hero .wrap > div { min-width: 0; }
   /* hero showcase: GUI screenshot with a small agent terminal overlapping */
   .showcase { position: relative; padding: 0 0 64px 26px; }
-  .showcase .shot-hero { width: 100%; display: block; border-radius: 12px; border: 1px solid #404a58;
-    box-shadow: 0 34px 80px rgba(0,0,0,.55); }
+  .showcase .shot-hero { width: 100%; display: block; border-radius: 12px; border: 1px solid var(--line);
+    box-shadow: 0 34px 80px rgba(0,0,0,.12); }
   .showcase .term { position: absolute; left: 0; bottom: 0; width: min(400px, 88%); font-size: 12.2px; }
   .kicker {
     display: inline-block; font-size: 12.5px; letter-spacing: .12em; text-transform: uppercase;
     color: var(--copper-hi); border: 1px solid var(--copper-dim); border-radius: 999px;
-    padding: 4px 12px; margin-bottom: 22px; background: rgba(201,128,63,.07);
+    padding: 4px 12px; margin-bottom: 22px; background: color-mix(in srgb, var(--copper) 7%, transparent);
   }
   h1 { font-size: 46px; line-height: 1.13; font-weight: 750; letter-spacing: -.02em; }
   h1 .c { color: var(--copper-hi); }
@@ -99,17 +100,17 @@
   .btn {
     display: inline-block; border-radius: 10px; padding: 11px 20px; font-weight: 600; font-size: 15px;
   }
-  .btn-copper { background: var(--copper); color: #16130f; }
+  .btn-copper { background: var(--copper); color: var(--panel); }
   .btn-copper:hover { background: var(--copper-hi); text-decoration: none; }
 
   /* terminal */
   .term {
-    background: #101216; border: 1px solid var(--line); border-radius: 12px;
-    box-shadow: 0 24px 60px rgba(0,0,0,.45); overflow: hidden; font-size: 12.6px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    box-shadow: 0 24px 60px rgba(0,0,0,.10); overflow: hidden; font-size: 12.6px;
   }
   .term-bar { display: flex; align-items: center; gap: 7px; padding: 10px 14px; background: var(--bg2); border-bottom: 1px solid var(--line); }
   .dot { width: 11px; height: 11px; border-radius: 50%; background: var(--line); }
-  .dot.r { background: #4b3532; } .dot.y { background: #4b4232; } .dot.g { background: #324435; }
+  .dot.r { background: var(--red); } .dot.y { background: var(--amber); } .dot.g { background: var(--green); }
   .term-title { margin-left: 8px; color: var(--faint); font-size: 12px; font-family: var(--mono); }
   .term pre { padding: 16px 18px; line-height: 1.62; overflow-x: auto; }
   .p1 { color: var(--copper-hi); } .cmd { color: var(--text); } .out { color: var(--dim); }
@@ -122,7 +123,7 @@
   h2 { font-size: 30px; letter-spacing: -.015em; margin-bottom: 16px; }
   .lede { color: var(--dim); max-width: 68ch; font-size: 16.5px; }
   .shot { width: 100%; display: block; margin-top: 40px; border: 1px solid var(--line);
-          border-radius: 12px; box-shadow: 0 24px 60px rgba(0,0,0,.45); }
+          border-radius: 12px; box-shadow: 0 24px 60px rgba(0,0,0,.10); }
 
   .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 36px; }
   .card {
@@ -144,7 +145,7 @@
   .arrow { color: var(--copper-dim); font-size: 22px; text-align: center; }
 
   /* code panes */
-  .code-pane { background: #101216; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .code-pane { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
   .code-pane .head { padding: 9px 15px; font-family: var(--mono); font-size: 12px; color: var(--faint); background: var(--bg2); border-bottom: 1px solid var(--line); }
   .code-pane pre { padding: 15px 17px; font-size: 13px; line-height: 1.6; overflow-x: auto; color: var(--dim); }
   .code-pane .s { color: var(--green); } .code-pane .k { color: var(--blue); } .code-pane .c { color: var(--faint); font-style: italic; }
@@ -208,7 +209,7 @@
       </div>
     </div>
     <div class="showcase">
-      <img class="shot-hero" src="assets/gui-dark.png?v=020" alt="Quarry GUI — 数据网格、环境切换器与多标签编辑器">
+      <img class="shot-hero" src="assets/gui-light.png?v=020" alt="Quarry GUI — 数据网格、环境切换器与多标签编辑器">
       <div class="term">
         <div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="term-title">SQLite 示例</span></div>
         <pre><span class="p1">$</span> <span class="cmd">qy --workspace "$demo" run open_orders</span>
@@ -257,9 +258,9 @@
         <a class="engine" href="https://github.com/yiminspace/quarry/blob/main/COMPATIBILITY.md"><b>Neptune</b> · 实验性</a>
       </div>
       <button id="shotTheme" onclick="const i=document.getElementById('guiShot');const d=i.src.includes('gui-dark');i.src=d?'assets/gui-light.png?v=020':'assets/gui-dark.png?v=020';this.textContent=d?'◐ 暗色主题':'◑ 亮色主题'"
-        style="background:var(--bg2);border:1px solid var(--line);border-radius:8px;color:var(--dim);padding:7px 14px;font-size:13px;cursor:pointer">◑ 亮色主题</button>
+        style="background:var(--bg2);border:1px solid var(--line);border-radius:8px;color:var(--dim);padding:7px 14px;font-size:13px;cursor:pointer">◐ 暗色主题</button>
     </div>
-    <img class="shot" id="guiShot" src="assets/gui-dark.png?v=020" alt="Quarry GUI — 数据网格、环境切换器与多标签编辑器" style="margin-top:14px">
+    <img class="shot" id="guiShot" src="assets/gui-light.png?v=020" alt="Quarry GUI — 数据网格、环境切换器与多标签编辑器" style="margin-top:14px">
   </div>
 </section>
 
