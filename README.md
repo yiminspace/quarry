@@ -12,7 +12,7 @@ A database workbench for developers and their AI agents. Save a SQL query once, 
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="site/assets/gui-en-light.png">
-  <img src="site/assets/gui-en-dark.png" alt="The Quarry workbench running open_orders on the shop database and returning two open orders">
+  <img src="site/assets/gui-en-dark.png" alt="The Quarry workbench running recent_orders on the shop database across local, dev and prod environments with typed result columns">
 </picture>
 
 <a id="quickstart"></a>

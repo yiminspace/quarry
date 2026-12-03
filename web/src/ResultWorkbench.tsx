@@ -1427,60 +1427,67 @@ export default function ResultWorkbench() {
       />
       <div className="vg-resizer resizer" id="resizer" onMouseDown={startSidebarResize} />
       <section className="vg-section">
-        <div className="vg-qhead qhead">
-          <div className="connection-context">
-          <span className="vg-qtitle qtitle" id="qtitle">
-            {item?.label ?? current?.db ?? pendingLocalDb ?? t("no_conn")}
-          </span>
-          <span className="vg-runon runon" id="runon" style={{ display: showEnv ? undefined : "none" }}>
-            {t(pendingLocalDb ? "choose_local_target" : "runs_on")}
-          </span>
-          <span className="vg-esw esw" id="esw">
-            {item &&
-              showEnv &&
-              envs.map((e) => (
-                <span
-                  key={e.env ?? ""}
-                  className={`vg-ep ep${current && e.env === current.env ? " on" : ""}${e.production ? " prod" : ""}`}
-                  data-env={e.env ?? ""}
-                  role="button" tabIndex={0} aria-pressed={current?.env === e.env}
-                  title={e.providerLabel ? `${e.providerLabel}${e.sourceStatus ? ` · ${t(`cloud_${e.sourceStatus}`)}` : ""}` : undefined}
-                  onClick={() => selectDb(item.db, e.env ?? null, { viaPill: true })}
-                  onKeyDown={(event) => {
-                    if (event.key !== "Enter" && event.key !== " ") return;
-                    event.preventDefault();
-                    selectDb(item.db, e.env ?? null, { viaPill: true });
-                  }}
-                >
-                  {connectionEnvLabel(e)}
-                  {e.source === "cloud" && <span className="cloud-source-badge">{e.providerLabel ?? t("cloud_source")}</span>}
-                  {e.proxied && (
-                    <span
-                      className="vg-proxy-badge proxy-badge"
-                      data-testid="proxy-badge"
-                      data-db={item.db}
-                      data-env={e.env ?? ""}
-                      title={t("proxy_badge_title")}
-                    >
-                      ⇄
-                    </span>
-                  )}
+        <TabBar
+          isProduction={isProduction}
+          onSwitch={handleTabSwitch}
+          onClose={handleTabClose}
+          context={
+            <div className="vg-qhead qhead">
+              <div className="connection-context">
+                {current && <span className="conn-pill-dot" aria-hidden="true" />}
+                <span className="vg-qtitle qtitle" id="qtitle">
+                  {item?.label ?? current?.db ?? pendingLocalDb ?? t("no_conn")}
                 </span>
-              ))}
-          </span>
-          <button
-            className="vg-iconbtn iconbtn"
-            id="ciBtn"
-            title={t("conn_info")}
-            aria-label={t("conn_info")}
-            style={{ display: current && (!PLATFORM_MODE || cloudLocal) ? undefined : "none" }}
-            onClick={() => setConnInfoOpen(true)}
-          >
-            <i className="ti ti-info-circle" />
-          </button>
-          </div>
-        </div>
-        <TabBar isProduction={isProduction} onSwitch={handleTabSwitch} onClose={handleTabClose} />
+                <span className="vg-runon runon" id="runon" style={{ display: showEnv ? undefined : "none" }}>
+                  {t(pendingLocalDb ? "choose_local_target" : "runs_on")}
+                </span>
+                <span className="vg-esw esw" id="esw">
+                  {item &&
+                    showEnv &&
+                    envs.map((e) => (
+                      <span
+                        key={e.env ?? ""}
+                        className={`vg-ep ep${current && e.env === current.env ? " on" : ""}${e.production ? " prod" : ""}`}
+                        data-env={e.env ?? ""}
+                        role="button" tabIndex={0} aria-pressed={current?.env === e.env}
+                        title={e.providerLabel ? `${e.providerLabel}${e.sourceStatus ? ` · ${t(`cloud_${e.sourceStatus}`)}` : ""}` : undefined}
+                        onClick={() => selectDb(item.db, e.env ?? null, { viaPill: true })}
+                        onKeyDown={(event) => {
+                          if (event.key !== "Enter" && event.key !== " ") return;
+                          event.preventDefault();
+                          selectDb(item.db, e.env ?? null, { viaPill: true });
+                        }}
+                      >
+                        {connectionEnvLabel(e)}
+                        {e.source === "cloud" && <span className="cloud-source-badge">{e.providerLabel ?? t("cloud_source")}</span>}
+                        {e.proxied && (
+                          <span
+                            className="vg-proxy-badge proxy-badge"
+                            data-testid="proxy-badge"
+                            data-db={item.db}
+                            data-env={e.env ?? ""}
+                            title={t("proxy_badge_title")}
+                          >
+                            ⇄
+                          </span>
+                        )}
+                      </span>
+                    ))}
+                </span>
+                <button
+                  className="vg-iconbtn iconbtn"
+                  id="ciBtn"
+                  title={t("conn_info")}
+                  aria-label={t("conn_info")}
+                  style={{ display: current && (!PLATFORM_MODE || cloudLocal) ? undefined : "none" }}
+                  onClick={() => setConnInfoOpen(true)}
+                >
+                  <i className="ti ti-info-circle" />
+                </button>
+              </div>
+            </div>
+          }
+        />
         {activeTab ? <>
         <EditorWorkspace open={!!assistantSession.open && current?.source !== "cloud" && !localTargetRoute(current?.env)}
           unavailableReason={current?.source === "cloud" ? t("assistant_native_cloud_unavailable") : localTargetRoute(current?.env) ? t("assistant_exact_workspace_unavailable") : undefined}
@@ -1535,12 +1542,14 @@ export default function ResultWorkbench() {
           >
             <i className="ti ti-route" /> EXPLAIN
           </button>
-          <button className="vg-btn btn" id="csvBtn" title={t("export_csv")} onClick={exportCsv}>
-            <i className="ti ti-download" /> CSV
-          </button>
-          <button className="vg-btn btn" id="jsonBtn" title={t("export_json")} onClick={exportJson}>
-            <i className="ti ti-braces" /> JSON
-          </button>
+          <div className="export-split" role="group">
+            <button className="vg-btn btn" id="csvBtn" title={t("export_csv")} onClick={exportCsv}>
+              <i className="ti ti-download" /> CSV
+            </button>
+            <button className="vg-btn btn" id="jsonBtn" title={t("export_json")} onClick={exportJson}>
+              <i className="ti ti-braces" /> JSON
+            </button>
+          </div>
           <div className="row-limit">
             <select
               id="maxRows"
@@ -1570,13 +1579,14 @@ export default function ResultWorkbench() {
               <option key={hours} value={hours}>{t(`result_refresh_${hours}`)}</option>
             ))}
           </select>}
-          <span className="vg-sp sp" />
-          <button className="vg-btn btn" id="histBtn" title={t("hist")} onClick={openHistory}>
-            <i className="ti ti-history" /> <span id="histLbl">{t("hist")}</span>
-          </button>
-          {!CLI_SESSION_MODE && <button className="vg-btn btn" id="linkBtn" title={t("copy_query_link")} onClick={copyQueryLink}>
-            <i className="ti ti-link" /> <span id="linkLbl">{t("copy_query_link")}</span>
-          </button>}
+          <div className="toolbar-end">
+            <button className="vg-btn btn" id="histBtn" title={t("hist")} onClick={openHistory}>
+              <i className="ti ti-history" /> <span id="histLbl">{t("hist")}</span>
+            </button>
+            {!CLI_SESSION_MODE && <button className="vg-btn btn" id="linkBtn" title={t("copy_query_link")} aria-label={t("copy_query_link")} onClick={copyQueryLink}>
+              <i className="ti ti-link" aria-hidden="true" />
+            </button>}
+          </div>
         </div>
           }>
         <SqlEditor

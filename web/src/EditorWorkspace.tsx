@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { t } from "./i18n";
 import { EDITOR_MIN, useUiStore } from "./store/uiStore";
-const COLLAPSED_HEIGHT = Math.max(EDITOR_MIN, 88);
+const COLLAPSED_HEIGHT = Math.max(EDITOR_MIN, 118);
 // Leave room for the chat's maximum-size composer and a visible message area.
 const EXPANDED_MIN_HEIGHT = 200;
 
@@ -94,6 +94,7 @@ export default function EditorWorkspace({ open, onOpen, onClose, children, assis
         </div>
       </> : <button type="button" className="assistant-rail" data-testid="assistant-open" onClick={onOpen}
         disabled={!!unavailableReason} aria-label={t("assistant_open")} title={unavailableReason ?? t("assistant_open")}>
+        <i className="ti ti-sparkles assistant-rail-icon" aria-hidden="true" />
         <span className="assistant-rail-name">{t("assistant_rail_label")}</span>
       </button>}
       <div className="editor-document">

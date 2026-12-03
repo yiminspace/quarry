@@ -37,7 +37,7 @@ export function autoRunEnabled(target: AutoRunTarget | null, preferences: AutoRu
 
 export const SIDEBAR_MIN = 150;
 export const SIDEBAR_MAX = 480;
-export const EDITOR_MIN = 70;
+export const EDITOR_MIN = 108;
 export const MAX_ROWS_OPTIONS = [100, 500, 2000, 5000];
 
 function readNumber(key: string, fallback: number): number {

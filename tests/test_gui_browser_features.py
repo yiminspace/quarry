@@ -3483,7 +3483,7 @@ def test_tab_overflow_search_keyboard_and_scoped_bulk_close(page_envset):
     assert page.eval_on_selector('#tabs .tab', 'e => e.getBoundingClientRect().width <= 240')
     assert page.eval_on_selector('#tabs', '''e => {
         const strip = e.getBoundingClientRect(), tab = e.querySelector('.tab').getBoundingClientRect();
-        return tab.height === strip.height && strip.height === 35 && tab.top === strip.top && e.parentElement.getBoundingClientRect().height === 36;
+        return tab.height === 30 && tab.top >= strip.top && tab.bottom <= strip.bottom && e.parentElement.getBoundingClientRect().height === 42;
     }''')
     assert page.eval_on_selector('#tabAdd', 'e => { const r=e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }')
     page.eval_on_selector('#tabs', 'e => { e.scrollLeft = e.scrollWidth; e.dispatchEvent(new Event("scroll")); }')
@@ -4003,18 +4003,16 @@ def test_workbench_visual_hierarchy(page_envset, mode):
             const color = getComputedStyle(expected)[prop]; expected.remove();
             return getComputedStyle(document.querySelector(selector), pseudo)[prop] === color;
         }""", [selector, prop, value, pseudo])
-    assert matches('#tabs .on', 'backgroundColor', 'color-mix(in srgb,var(--acc) 12%,var(--surf-2))')
+    assert matches('#tabs .on', 'backgroundColor', 'var(--surf-2)')
+    assert matches('#tabs .on', 'borderTopColor', 'color-mix(in srgb,var(--acc) 42%,var(--ui-border))')
     assert page.eval_on_selector('#tabs .on', 'e => getComputedStyle(e).fontWeight') == '600'
     assert matches('#esw .on', 'backgroundColor', 'color-mix(in srgb,var(--acc) 20%,var(--surf-1))')
     assert matches('#esw .on', 'borderTopColor', 'var(--acc)')
     assert page.eval_on_selector('#esw .on', 'e => getComputedStyle(e).fontWeight') == '600'
     assert matches('#esw .on', 'color', 'var(--fg)')
-    assert matches('.run-split', 'backgroundColor', 'var(--surf-1)')
-    assert matches('#runBtn', 'backgroundColor', 'transparent')
-    assert matches('#runBtn', 'color', 'var(--acc)')
-    page.locator('#runBtn').hover()
-    assert matches('#runBtn', 'backgroundColor', 'var(--surf-2)')
-    assert matches('#runBtn', 'color', 'var(--acc)')
+    assert matches('.run-split', 'backgroundColor', 'color-mix(in srgb,var(--acc) 10%,var(--surf-1))')
+    assert matches('#runBtn', 'backgroundColor', 'var(--acc)')
+    assert matches('#runBtn', 'color', 'var(--fill-ink)')
 
 
 @pytest.mark.parametrize("lang", ["en", "zh"])
@@ -5475,8 +5473,8 @@ def test_assistant_layout_collapses_inside_editor_and_reopens(page_sqlite, tmp_p
     rail = page.get_by_test_id('assistant-open')
     editor = page.get_by_test_id('editor-workspace')
     rail_box, editor_box, grid_box = rail.bounding_box(), editor.bounding_box(), page.locator('#grid').bounding_box()
-    assert rail.inner_text() == 'SQL Assistant'
-    assert rail.locator('i').count() == 0
+    assert rail.inner_text().strip() == 'SQL Assistant'
+    assert rail.locator('i.ti-sparkles').count() == 1
     assert rail.get_attribute('aria-label') == 'Open SQL assistant'
     assert abs(rail_box['y'] - editor_box['y']) <= 2
     assert rail_box['y'] + rail_box['height'] <= editor_box['y'] + editor_box['height'] + 2
@@ -5536,7 +5534,7 @@ def test_assistant_layout_collapses_inside_editor_and_reopens(page_sqlite, tmp_p
     page.screenshot(path=str(tmp_path / 'assistant-expanded.png'))
     page.get_by_test_id('assistant-close').click()
     assert rail.is_visible()
-    assert editor.bounding_box()['height'] <= 90
+    assert editor.bounding_box()['height'] <= 120
     toolbar_box = page.locator('.toolbar').bounding_box()
     assert abs(toolbar_box['x'] - editor.bounding_box()['x']) <= 2
     assert abs(toolbar_box['width'] - editor.bounding_box()['width']) <= 2
@@ -6101,7 +6099,7 @@ def test_assistant_editor_can_expand_to_status_bar_and_restore_results(page_sqli
     # Hiding and reopening in a smaller window must retain the user's larger
     # preferred height, so returning to the original window restores it.
     page.get_by_test_id('assistant-close').click()
-    assert page.locator('.editor-input').bounding_box()['height'] == 88
+    assert page.locator('.editor-input').bounding_box()['height'] == 118
     page.get_by_test_id('assistant-open').click()
     assert_bottom_controls_fit(near_status=True)
     assert page.evaluate('localStorage.qy_edh') == saved_height
@@ -6123,7 +6121,7 @@ def test_assistant_editor_can_expand_to_status_bar_and_restore_results(page_sqli
     assert_bottom_controls_fit(near_status=True)
     small_grid_height = page.locator('#grid').bounding_box()['height']
     page.get_by_test_id('assistant-close').click()
-    assert page.locator('.editor-input').bounding_box()['height'] == 88
+    assert page.locator('.editor-input').bounding_box()['height'] == 118
     assert page.locator('#grid').bounding_box()['height'] > small_grid_height + 150
     if has_results:
         assert page.locator('#grid thead th').first.bounding_box()['y'] + header['height'] <= page.locator('#status').bounding_box()['y']
