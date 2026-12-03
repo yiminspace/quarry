@@ -4015,6 +4015,30 @@ def test_workbench_visual_hierarchy(page_envset, mode):
     assert matches('#runBtn', 'color', 'var(--fill-ink)')
 
 
+def test_many_long_environments_scroll_instead_of_pushing_navigation_out(page_envset):
+    page = page_envset
+    page.set_viewport_size({'width': 900, 'height': 800})
+    page.locator('.dbrow[data-db="shop"]').click()
+    page.locator('#esw .ep').first.wait_for()
+    # Simulate a connection with many long environment labels (layout only).
+    page.evaluate('''() => {
+        const strip = document.querySelector('#esw'), source = strip.querySelector('.ep');
+        for (let i = 0; i < 10; i++) {
+            const clone = source.cloneNode(true);
+            clone.textContent = 'environment-with-a-long-label-' + i;
+            strip.append(clone);
+        }
+    }''')
+    assert page.locator('#esw').evaluate('el => el.scrollWidth > el.clientWidth')
+    capsule = page.locator('.vg-qhead').bounding_box()
+    nav = page.locator('.tab-navigation').bounding_box()
+    assert capsule['width'] <= nav['width'] * 0.44 + 1
+    assert page.locator('#tabs').bounding_box()['width'] >= 100
+    for selector in ('#tabAdd', '#tabList'):
+        box = page.locator(selector).bounding_box()
+        assert box['x'] >= nav['x'] and box['x'] + box['width'] <= nav['x'] + nav['width'] + 1, selector
+
+
 @pytest.mark.parametrize("lang", ["en", "zh"])
 def test_icon_hover_hints_cover_header_workbench_and_modals(page, lang):
     from playwright.sync_api import expect

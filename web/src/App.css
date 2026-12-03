@@ -242,7 +242,7 @@ section.vg-section{
 
 /* Unified Connection Capsule + Modern Floating Pill Tabs */
 .tab-navigation{display:flex;align-items:center;min-width:0;height:42px;padding:0 6px 0 8px;gap:6px;background:var(--surf-1);position:relative;flex:none;border-bottom:1px solid var(--ui-line)}
-.tab-navigation .vg-tabs{flex:1;min-width:0;align-items:center;gap:4px;padding:0 2px;background:transparent;scrollbar-width:none;overflow-y:hidden}
+.tab-navigation .vg-tabs{flex:1 1 0;min-width:96px;align-items:center;gap:4px;padding:0 2px;background:transparent;scrollbar-width:none;overflow-y:hidden}
 .tab-navigation .vg-tabs::-webkit-scrollbar{display:none}
 .tab-navigation .vg-tab{box-sizing:border-box;position:relative;flex:0 0 auto;min-width:0;max-width:220px;height:30px;padding:0 11px;gap:7px;font-size:12px;line-height:20px;border:1px solid transparent;border-radius:7px;color:var(--fg3);background:transparent}
 .tab-navigation .vg-tab.on{background:var(--surf-2);border-color:color-mix(in srgb,var(--acc) 42%,var(--ui-border));color:var(--fg);font-weight:600;box-shadow:0 1px 3px color-mix(in srgb,var(--bg0) 45%,transparent)}
@@ -287,13 +287,15 @@ section.vg-section{
 .app-shell[data-production='true'] .tab-navigation .vg-tab.on::after{background:var(--production-accent)}
 
 /* Shared workbench rhythm: compact connection capsule + tactile instrument toolbar. */
-.vg-qhead.qhead{min-height:30px;height:30px;padding:0 8px 0 10px;gap:8px;flex-wrap:nowrap;background:color-mix(in srgb,var(--surf-2) 70%,var(--surf-1));border:1px solid var(--ui-border);border-radius:8px;flex:0 1 auto}
+.vg-qhead.qhead{min-height:30px;height:30px;padding:0 8px 0 10px;gap:8px;flex-wrap:nowrap;background:color-mix(in srgb,var(--surf-2) 70%,var(--surf-1));border:1px solid var(--ui-border);border-radius:8px;flex:0 1 auto;min-width:0;max-width:44%}
 .conn-pill-dot{width:7px;height:7px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px color-mix(in srgb,var(--ok) 55%,transparent);flex:none}
-.connection-context{display:flex;align-items:center;gap:7px;min-width:0;flex-wrap:nowrap}
+.connection-context{display:flex;align-items:center;gap:7px;min-width:0;flex:1 1 auto;flex-wrap:nowrap}
 .vg-qhead .qtitle{font-size:12.5px;font-weight:600;line-height:20px;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vg-qhead .runon{font-size:11.5px;line-height:20px}
 .vg-qhead #ciBtn{width:22px;min-width:22px;height:22px;font-size:14px}
-#esw{gap:4px;flex-wrap:nowrap}
+#esw{gap:4px;flex-wrap:nowrap;min-width:0;overflow-x:auto;scrollbar-width:none}
+#esw::-webkit-scrollbar{display:none}
+#esw .vg-ep{flex:none}
 #esw .vg-ep{display:inline-flex;align-items:center;min-height:22px;padding:1px 8px;font-size:11.5px;font-weight:600;line-height:18px;border-radius:5px}
 .vg-toolbar.toolbar{padding:8px 12px;gap:6px;flex-wrap:wrap;background:var(--surf-1);border-bottom:1px solid var(--ui-line)}
 .vg-toolbar.toolbar .vg-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:30px;padding:0 10px;font-size:12px;line-height:20px;border-radius:7px;border-color:var(--ui-border);background:color-mix(in srgb,var(--surf-2) 65%,var(--surf-1));box-shadow:inset 0 1px 0 color-mix(in srgb,var(--fg) 4%,transparent)}
