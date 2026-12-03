@@ -12,7 +12,7 @@ Quarry 是你和 AI 助手共用的数据库工作台。把常用的 SQL 存进�
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="site/assets/gui-zh-light.png">
-  <img src="site/assets/gui-zh-dark.png" alt="Quarry 工作台在 shop 数据库上执行 open_orders 查询，显示两笔待处理订单">
+  <img src="site/assets/gui-zh-dark.png" alt="Quarry 工作台在 shop 数据库（含 local / dev / prod 多环境胶囊）上执行 recent_orders 查询，展示多类型着色结果表">
 </picture>
 
 <a id="quickstart"></a>

@@ -14,194 +14,348 @@
 <meta name="twitter:image" content="https://yiminspace.github.io/quarry/assets/social-card.png">
 <link rel="alternate" hreflang="en" href="https://yiminspace.github.io/quarry/">
 <link rel="alternate" hreflang="zh" href="https://yiminspace.github.io/quarry/zh.html">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231c1f24'/%3E%3Ctext x='16' y='23' font-family='Georgia,serif' font-size='20' font-weight='bold' fill='%23c47a3d' text-anchor='middle'%3EQ%3C/text%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23c0824f'/%3E%3Ctext x='16' y='22.5' font-family='-apple-system,BlinkMacSystemFont,sans-serif' font-size='19' font-weight='700' fill='%23241407' text-anchor='middle'%3EQ%3C/text%3E%3C/svg%3E">
 <script src="assets/site-theme.js"></script>
 <style>
   :root {
     color-scheme: dark;
-    --bg: #131518; --bg2: #1a1d22; --panel: #1f232a; --line: #2c313a;
-    --text: #e9e5dd; --dim: #9aa0ab; --faint: #9299a6;
-    --copper: #c9803f; --copper-hi: #e09a55; --copper-dim: #8a5a2e;
-    --green: #7fb069; --red: #d16a5a; --blue: #7da7c7; --amber: #d4a24e;
-    --code-bg: #101216; --button-text: #16130f;
-    --shadow: rgba(0,0,0,.45); --hero-shadow: rgba(0,0,0,.55);
-    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+    --bg: #0e1116; --bg2: #161b22; --panel: #1c2028; --panel-hi: #242a33;
+    --line: #2a313c; --line-strong: #3d4756;
+    --text: #eef0f3; --dim: #a8b0bd; --faint: #7f8896;
+    --copper: #c0824f; --copper-hi: #d89a66; --copper-dim: #7d5230;
+    --green: #8fb48c; --red: #e07a72; --blue: #8fbcea; --amber: #d4a24e;
+    --code-bg: #0b0e13; --button-text: #221306;
+    --shadow: rgba(0,0,0,.42); --hero-shadow: rgba(0,0,0,.62);
+    --mono: "JetBrains Mono", "Fira Code", ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
   }
   :root[data-theme="light"] {
     color-scheme: light;
-    --bg: #f7f7f3; --bg2: #efeee8; --panel: #fff; --line: #d7d5cb;
-    --text: #242521; --dim: #52534c; --faint: #626359;
-    --copper: #9a5429; --copper-hi: #874620; --copper-dim: #a37250;
-    --green: #3e6234; --red: #a13f35; --blue: #305a81; --amber: #805314;
-    --code-bg: var(--panel); --button-text: var(--panel);
-    --shadow: rgba(0,0,0,.10); --hero-shadow: rgba(0,0,0,.12);
+    --bg: #f4f3ee; --bg2: #eceae2; --panel: #ffffff; --panel-hi: #f7f6f1;
+    --line: #dbd8cc; --line-strong: #c4bfb0;
+    --text: #1c1c19; --dim: #54534b; --faint: #75746b;
+    --copper: #a8622e; --copper-hi: #8e4e20; --copper-dim: #c59b79;
+    --green: #3f6d39; --red: #a6362f; --blue: #215da0; --amber: #825612;
+    --code-bg: #faf9f5; --button-text: #ffffff;
+    --shadow: rgba(24,22,18,.08); --hero-shadow: rgba(24,22,18,.14);
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html { scroll-behavior: smooth; }
   body {
     background: var(--bg); color: var(--text);
-    font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font: 16px/1.65 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", Roboto, sans-serif;
     -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
   }
-  a { color: var(--copper-hi); text-decoration: none; }
-  a:hover { text-decoration: underline; }
-  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+  .topline {
+    height: 2px;
+    background: linear-gradient(90deg, var(--copper), var(--copper-hi) 55%, transparent);
+    opacity: .9;
+  }
+  a { color: var(--copper-hi); text-decoration: none; transition: color .15s ease; }
+  a:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 24px; }
   code, pre, .mono { font-family: var(--mono); }
+  p code, li code {
+    font-size: .88em; padding: 2px 6px; border-radius: 5px;
+    background: var(--bg2); border: 1px solid var(--line); color: var(--text);
+  }
 
-  /* nav */
+  /* Navigation */
   nav {
-    position: sticky; top: 0; z-index: 10;
-    background: color-mix(in srgb, var(--bg) 88%, transparent);
-    backdrop-filter: blur(10px); border-bottom: 1px solid var(--line);
+    position: sticky; top: 0; z-index: 20;
+    background: color-mix(in srgb, var(--bg) 82%, transparent);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
   }
   nav .wrap { display: flex; align-items: center; gap: 22px; height: 58px; }
-  .logo { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; color: var(--text); }
+  .logo {
+    display: inline-flex; align-items: center; gap: 10px;
+    font-weight: 650; font-size: 17px; letter-spacing: -.01em; color: var(--text);
+  }
   .logo:hover { text-decoration: none; }
   .logo .q {
-    width: 28px; height: 28px; border-radius: 7px; background: var(--panel);
-    border: 1px solid var(--copper-dim); color: var(--copper-hi);
-    display: grid; place-items: center; font-family: Georgia, serif; font-size: 16px; font-weight: 700;
-    line-height: 1; padding-bottom: 3px;
+    width: 26px; height: 26px; border-radius: 7px;
+    background: linear-gradient(145deg, var(--copper-hi), var(--copper));
+    color: var(--button-text);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 2px 8px color-mix(in srgb, var(--copper) 28%, transparent);
+    display: grid; place-items: center; font-size: 14px; font-weight: 750; line-height: 1;
   }
   nav .links { margin-left: auto; display: flex; align-items: center; gap: 20px; font-size: 14px; white-space: nowrap; }
-  nav .links a { color: var(--dim); }
+  nav .links a { color: var(--dim); transition: color .15s ease; }
   nav .links a:hover { color: var(--text); text-decoration: none; }
-  nav .gh { color: var(--text); }
+  nav .gh {
+    color: var(--text) !important; font-weight: 500;
+    padding: 5px 11px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg2);
+  }
+  nav .gh:hover { border-color: var(--line-strong); }
   .theme-toggle {
-    display: grid; place-items: center; width: 36px; height: 36px; padding: 0;
+    display: grid; place-items: center; width: 34px; height: 34px; padding: 0;
     border: 1px solid var(--line); border-radius: 8px; background: var(--bg2);
-    color: var(--dim); cursor: pointer; flex: none;
+    color: var(--dim); cursor: pointer; flex: none; transition: border-color .15s ease, color .15s ease;
   }
   .theme-toggle[hidden] { display: none; }
-  .theme-toggle:hover { color: var(--copper-hi); }
+  .theme-toggle:hover { color: var(--copper-hi); border-color: var(--line-strong); }
   .theme-toggle:focus-visible { outline: 2px solid var(--copper-hi); outline-offset: 2px; }
-  .theme-toggle svg { width: 18px; height: 18px; }
+  .theme-toggle svg { width: 17px; height: 17px; }
   :root:not([data-theme="light"]) .theme-moon,
   :root[data-theme="light"] .theme-sun { display: none; }
   @media (max-width: 880px) { nav .links a[href^="#"] { display: none; } }
-  @media (max-width: 480px) { nav .wrap, nav .links { gap: 12px; } }
+  @media (max-width: 480px) { nav .wrap, nav .links { gap: 10px; } }
 
-  /* hero */
-  .hero { padding: 88px 0 76px; position: relative; overflow: hidden; }
-  .hero::before {
-    content: ""; position: absolute; inset: 0;
+  /* Above-the-Fold Two-Column Hero */
+  .hero { padding: 56px 0 64px; position: relative; overflow: hidden; }
+  .hero-backdrop {
+    position: absolute; inset: 0; pointer-events: none;
     background:
-      radial-gradient(600px 300px at 75% 0%, color-mix(in srgb, var(--copper) 8%, transparent), transparent 70%),
-      repeating-linear-gradient(0deg, transparent 0 47px, color-mix(in srgb, var(--text) 4%, transparent) 47px 48px),
-      repeating-linear-gradient(90deg, transparent 0 47px, color-mix(in srgb, var(--text) 4%, transparent) 47px 48px);
-    pointer-events: none;
+      radial-gradient(680px 360px at 74% 18%, color-mix(in srgb, var(--copper) 13%, transparent), transparent 72%);
   }
-  .hero .wrap { position: relative; display: grid; grid-template-columns: .92fr 1.08fr; gap: 56px; align-items: center; }
-  .hero .wrap > div { min-width: 0; }
-  /* hero showcase: GUI screenshot with a small agent terminal overlapping */
-  .showcase { position: relative; padding: 0 0 64px 26px; }
-  .showcase .shot-hero { width: 100%; display: block; border-radius: 12px; border: 1px solid var(--line);
-    box-shadow: 0 34px 80px var(--hero-shadow); }
-  .showcase .term { position: absolute; left: 0; bottom: 0; width: min(400px, 88%); font-size: 12.2px; }
+  .hero-grid {
+    position: absolute; inset: 0; pointer-events: none;
+    background-image:
+      linear-gradient(to right, color-mix(in srgb, var(--text) 4.2%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in srgb, var(--text) 4.2%, transparent) 1px, transparent 1px);
+    background-size: 48px 48px;
+    mask-image: radial-gradient(ellipse 85% 78% at 58% 42%, #000 30%, transparent 82%);
+    -webkit-mask-image: radial-gradient(ellipse 85% 78% at 58% 42%, #000 30%, transparent 82%);
+  }
+  .hero-cols {
+    position: relative;
+    display: grid;
+    grid-template-columns: .86fr 1.14fr;
+    gap: 44px;
+    align-items: center;
+  }
+  .hero-cols > div { min-width: 0; }
   .kicker {
-    display: inline-block; font-size: 12.5px; letter-spacing: .12em; text-transform: uppercase;
-    color: var(--copper-hi); border: 1px solid var(--copper-dim); border-radius: 999px;
-    padding: 4px 12px; margin-bottom: 22px; background: color-mix(in srgb, var(--copper) 7%, transparent);
+    display: inline-flex; align-items: center; gap: 8px;
+    font-family: var(--mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--copper-hi); border: 1px solid color-mix(in srgb, var(--copper) 42%, var(--line));
+    border-radius: 999px; padding: 4px 13px; margin-bottom: 18px;
+    background: color-mix(in srgb, var(--copper) 8%, var(--panel));
   }
-  h1 { font-size: 46px; line-height: 1.13; font-weight: 750; letter-spacing: -.02em; }
-  h1 .c { color: var(--copper-hi); }
-  .sub { margin: 20px 0 30px; font-size: 18px; color: var(--dim); max-width: 46ch; }
-  .cta-row { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
-  .install {
-    display: grid; grid-template-columns: auto minmax(0, 1fr) 32px;
-    align-items: start; gap: 12px; width: 100%; max-width: 640px; min-width: 0;
-    background: var(--bg2); border: 1px solid var(--line); border-radius: 10px;
-    padding: 14px 16px; font-family: var(--mono); font-size: 14px; line-height: 1.65;
+  .kicker-dot {
+    width: 6px; height: 6px; border-radius: 50%; background: var(--copper-hi);
   }
-  .install span { padding-top: 4px; }
-  .install span:not(.dollar) { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
-  .install .dollar { color: var(--faint); user-select: none; }
-  .install button {
-    width: 32px; height: 32px; border-radius: 6px; background: none; border: 0;
-    color: var(--faint); cursor: pointer; font-size: 16px; padding: 0;
+  h1 {
+    font-size: clamp(34px, 3.8vw, 46px); line-height: 1.13; font-weight: 760; letter-spacing: -.025em;
   }
-  .install button:hover { color: var(--copper-hi); background: var(--line); }
+  h1 .c {
+    background: linear-gradient(125deg, var(--copper-hi), var(--copper));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .sub {
+    margin: 16px 0 24px; font-size: 16.5px; line-height: 1.65; color: var(--dim); max-width: 46ch;
+  }
+  .install-box {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px;
+    width: 100%; max-width: 520px; margin: 0 0 18px;
+    background: var(--code-bg); border: 1px solid var(--line-strong); border-radius: 11px;
+    padding: 11px 12px 11px 15px; font-family: var(--mono); font-size: 13px; line-height: 1.55;
+    box-shadow: 0 10px 28px var(--shadow);
+  }
+  .install-box .dollar { color: var(--copper-hi); user-select: none; }
+  .install-box .cmd-scroll {
+    min-width: 0; color: var(--text); overflow-wrap: anywhere;
+  }
+  .install-box button {
+    height: 28px; padding: 0 10px; border-radius: 6px;
+    background: var(--panel); border: 1px solid var(--line);
+    color: var(--dim); cursor: pointer; font-family: var(--mono); font-size: 12px;
+    transition: all .15s ease;
+  }
+  .install-box button:hover { color: var(--text); border-color: var(--copper); }
+  .cta-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
   .btn {
-    display: inline-block; border-radius: 10px; padding: 11px 20px; font-weight: 600; font-size: 15px;
+    display: inline-flex; align-items: center; gap: 7px;
+    border-radius: 10px; padding: 10px 18px; font-weight: 600; font-size: 14.5px;
+    transition: transform .15s ease, background-color .15s ease, border-color .15s ease;
   }
-  .btn-copper { background: var(--copper); color: var(--button-text); }
-  .btn-copper:hover { background: var(--copper-hi); text-decoration: none; }
+  .btn:hover { text-decoration: none; transform: translateY(-1px); }
+  .btn-copper {
+    background: linear-gradient(180deg, var(--copper-hi), var(--copper));
+    color: var(--button-text);
+    box-shadow: 0 4px 18px color-mix(in srgb, var(--copper) 30%, transparent);
+  }
+  .btn-ghost {
+    background: var(--panel); color: var(--text); border: 1px solid var(--line-strong);
+  }
+  .btn-ghost:hover { border-color: var(--copper); color: var(--text); }
 
-  /* terminal */
+  /* Right-Column Overlapping GUI + Compact Terminal Showcase */
+  .showcase { position: relative; padding: 0 0 54px 24px; }
+  .shot-frame {
+    border-radius: 13px; padding: 1px;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--copper) 45%, var(--line)), var(--line) 50%);
+    box-shadow: 0 30px 76px var(--hero-shadow);
+  }
+  .shot-hero {
+    width: 100%; display: block; border-radius: 12px; background: var(--panel);
+  }
   .term {
-    background: var(--code-bg); border: 1px solid var(--line); border-radius: 12px;
-    box-shadow: 0 24px 60px var(--shadow); overflow: hidden; font-size: 12.6px;
+    position: absolute; left: 0; bottom: 0; width: min(406px, 88%);
+    background: color-mix(in srgb, var(--code-bg) 94%, transparent);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--line-strong); border-radius: 12px;
+    box-shadow: 0 24px 60px var(--hero-shadow); overflow: hidden; font-size: 12px;
   }
-  .term-bar { display: flex; align-items: center; gap: 7px; padding: 10px 14px; background: var(--bg2); border-bottom: 1px solid var(--line); }
-  .dot { width: 11px; height: 11px; border-radius: 50%; background: var(--line); }
-  .dot.r { background: var(--red); } .dot.y { background: var(--amber); } .dot.g { background: var(--green); }
-  .term-title { margin-left: 8px; color: var(--faint); font-size: 12px; font-family: var(--mono); }
-  .term pre { padding: 16px 18px; line-height: 1.62; overflow-x: auto; }
-  .p1 { color: var(--copper-hi); } .cmd { color: var(--text); } .out { color: var(--dim); }
-  .ok { color: var(--green); } .err { color: var(--red); } .key { color: var(--blue); } .num { color: var(--amber); }
-
-  /* sections */
-  h2[id] { scroll-margin-top: 72px; }
-  section { padding: 84px 0; border-top: 1px solid var(--line); }
-  .eyebrow { font-size: 12.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--copper-hi); margin-bottom: 12px; }
-  h2 { font-size: 30px; letter-spacing: -.015em; margin-bottom: 16px; }
-  .lede { color: var(--dim); max-width: 68ch; font-size: 16.5px; }
-  .shot { width: 100%; display: block; margin-top: 40px; border: 1px solid var(--line);
-          border-radius: 12px; box-shadow: 0 24px 60px var(--shadow); }
-
-  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 36px; }
-  .card {
-    background: var(--bg2); border: 1px solid var(--line); border-radius: 12px; padding: 22px;
+  .term-bar {
+    display: flex; align-items: center; gap: 7px; padding: 8px 12px;
+    background: var(--bg2); border-bottom: 1px solid var(--line);
   }
-  .card h3 { font-size: 16.5px; margin-bottom: 8px; display: flex; align-items: center; gap: 9px; }
-  .card p { font-size: 14.5px; color: var(--dim); }
-  .card .ico { color: var(--copper-hi); font-family: var(--mono); font-size: 15px; }
-
-  /* faces diagram */
-  .faces { display: grid; grid-template-columns: 1fr auto 1fr; gap: 26px; align-items: center; margin-top: 40px; }
-  .face-col { display: flex; flex-direction: column; gap: 12px; }
-  .face {
-    background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px;
-    display: flex; justify-content: space-between; align-items: baseline; font-size: 14.5px;
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--line-strong); }
+  .dot.r { background: var(--red); opacity: .9; }
+  .dot.y { background: var(--amber); opacity: .9; }
+  .dot.g { background: var(--green); opacity: .9; }
+  .term-title { margin-left: 4px; color: var(--faint); font-size: 11.5px; font-family: var(--mono); }
+  .term-tabs { margin-left: auto; display: flex; gap: 4px; }
+  .showcase-tab {
+    border: 1px solid transparent; background: transparent; color: var(--faint);
+    font-family: var(--mono); font-size: 11px; padding: 2px 7px; border-radius: 5px; cursor: pointer;
   }
-  .face .mono { color: var(--text); }
-  .face .tag { font-size: 12px; color: var(--faint); }
-  .arrow { color: var(--copper-dim); font-size: 22px; text-align: center; }
+  .showcase-tab:hover { color: var(--text); }
+  .showcase-tab.is-active {
+    background: var(--panel); color: var(--copper-hi);
+    border-color: color-mix(in srgb, var(--copper) 45%, var(--line));
+  }
+  .showcase-pane[hidden] { display: none; }
+  .term pre {
+    padding: 13px 15px; line-height: 1.6; overflow-x: auto; font-family: var(--mono);
+  }
+  .p1 { color: var(--copper-hi); user-select: none; }
+  .cmd { color: var(--text); }
+  .out { color: var(--dim); }
+  .ok { color: var(--green); font-weight: 600; }
+  .err { color: var(--red); font-weight: 600; }
+  .key { color: var(--blue); }
+  .num { color: var(--amber); }
 
-  /* code panes */
-  .code-pane { background: var(--code-bg); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
-  .code-pane .head { padding: 9px 15px; font-family: var(--mono); font-size: 12px; color: var(--faint); background: var(--bg2); border-bottom: 1px solid var(--line); }
-  .code-pane pre { padding: 15px 17px; font-size: 13px; line-height: 1.6; overflow-x: auto; color: var(--dim); }
-  .code-pane .s { color: var(--green); } .code-pane .k { color: var(--blue); } .code-pane .c { color: var(--faint); font-style: italic; }
+  /* Sections */
+  h2[id] { scroll-margin-top: 76px; }
+  section { padding: 88px 0; border-top: 1px solid var(--line); }
+  .eyebrow {
+    font-family: var(--mono); font-size: 12px; letter-spacing: .14em;
+    text-transform: uppercase; color: var(--copper-hi); margin-bottom: 12px;
+  }
+  h2 { font-size: clamp(26px, 3.4vw, 34px); letter-spacing: -.02em; line-height: 1.2; margin-bottom: 14px; }
+  .lede { color: var(--dim); max-width: 66ch; font-size: 16.5px; }
 
-  /* engines */
-  .preview-tools { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 26px; }
+  /* Spotlight Cards (#why) */
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 38px; }
+  .spot-card {
+    position: relative; border-radius: 14px; padding: 1px;
+    background: var(--line); overflow: hidden;
+    transition: transform .25s cubic-bezier(.16, 1, .3, 1);
+  }
+  .spot-card:hover { transform: translateY(-2px); }
+  .spot-card::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(320px circle at var(--mx, -999px) var(--my, -999px), var(--copper-hi), transparent 70%);
+    opacity: .85;
+  }
+  .spot-body {
+    position: relative; height: 100%; border-radius: 13px;
+    background: var(--panel); padding: 24px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .card-icon {
+    width: 36px; height: 36px; border-radius: 9px;
+    display: grid; place-items: center;
+    background: color-mix(in srgb, var(--copper) 12%, var(--bg2));
+    border: 1px solid color-mix(in srgb, var(--copper) 32%, var(--line));
+    color: var(--copper-hi); margin-bottom: 4px;
+  }
+  .card-icon svg { width: 18px; height: 18px; }
+  .spot-body h3 { font-size: 17px; letter-spacing: -.01em; }
+  .spot-body p { font-size: 14.5px; color: var(--dim); line-height: 1.62; }
+
+  /* Workbench Preview (#gui) */
+  .preview-tools {
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 12px; margin-top: 28px;
+  }
   .engines { display: flex; gap: 8px; flex-wrap: wrap; }
   .engine {
-    font-family: var(--mono); font-size: 13.5px; padding: 8px 15px; border-radius: 999px;
-    background: var(--bg2); border: 1px solid var(--line); color: var(--dim);
+    font-family: var(--mono); font-size: 13px; padding: 6px 14px; border-radius: 999px;
+    background: var(--panel); border: 1px solid var(--line); color: var(--dim);
   }
   .engine b { color: var(--text); font-weight: 600; }
+  .shot-toggle {
+    background: var(--panel); border: 1px solid var(--line-strong); border-radius: 8px;
+    color: var(--text); padding: 7px 14px; font-family: var(--mono); font-size: 12.5px;
+    cursor: pointer; transition: border-color .15s ease;
+  }
+  .shot-toggle:hover { border-color: var(--copper); }
+  .shot {
+    width: 100%; display: block; margin-top: 16px;
+    border: 1px solid var(--line-strong); border-radius: 14px;
+    box-shadow: 0 26px 70px var(--shadow);
+  }
 
-  footer { border-top: 1px solid var(--line); padding: 36px 0 48px; color: var(--faint); font-size: 14px; }
-  footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+  /* Workspace 1-to-3 Pipeline (#workspace) */
+  .faces {
+    display: grid; grid-template-columns: 1.05fr 64px 1fr;
+    gap: 16px; align-items: center; margin-top: 40px;
+  }
+  .code-pane {
+    background: var(--code-bg); border: 1px solid var(--line-strong);
+    border-radius: 14px; overflow: hidden; box-shadow: 0 16px 40px var(--shadow);
+  }
+  .code-pane .head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 16px; font-family: var(--mono); font-size: 12px;
+    color: var(--faint); background: var(--bg2); border-bottom: 1px solid var(--line);
+  }
+  .code-pane pre { padding: 18px 20px; font-size: 13.5px; line-height: 1.68; overflow-x: auto; color: var(--text); }
+  .code-pane .s { color: var(--green); }
+  .code-pane .k { color: var(--copper-hi); }
+  .code-pane .fn { color: var(--blue); }
+  .code-pane .c { color: var(--faint); }
+  .flow-connector { display: grid; place-items: center; color: var(--copper); }
+  .flow-connector svg { width: 56px; height: 120px; }
+  .face-col { display: flex; flex-direction: column; gap: 12px; }
+  .face {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 14px 18px; display: flex; justify-content: space-between; align-items: center;
+    gap: 12px; font-size: 14.5px; transition: border-color .15s ease, transform .15s ease;
+  }
+  .face:hover { border-color: color-mix(in srgb, var(--copper) 55%, var(--line)); transform: translateX(3px); }
+  .face .mono { color: var(--text); font-weight: 600; font-size: 13.5px; }
+  .face .tag { font-size: 13px; color: var(--dim); }
 
-  @media (max-width: 900px) {
-    .hero .wrap { grid-template-columns: 1fr; }
-    h1 { font-size: 36px; }
+  /* Self-Hosting Banner (#hosting) */
+  .hosting-card {
+    background: linear-gradient(135deg, var(--panel), var(--bg2));
+    border: 1px solid var(--line-strong); border-radius: 18px;
+    padding: 38px 40px; display: grid; grid-template-columns: 1.2fr .8fr;
+    gap: 32px; align-items: center;
+  }
+  .arch-diagram {
+    background: var(--code-bg); border: 1px solid var(--line); border-radius: 12px;
+    padding: 18px 20px; font-family: var(--mono); font-size: 12.5px; line-height: 1.75; color: var(--dim);
+  }
+  .arch-diagram b { color: var(--text); font-weight: 600; }
+  .arch-diagram .hl { color: var(--copper-hi); }
+
+  footer { border-top: 1px solid var(--line); padding: 36px 0 52px; color: var(--faint); font-size: 14px; }
+  footer .wrap { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 14px; }
+
+  @media (max-width: 960px) {
+    .hero-cols { grid-template-columns: 1fr; gap: 36px; }
     .grid3 { grid-template-columns: 1fr; }
     .faces { grid-template-columns: 1fr; }
-    .arrow { transform: rotate(90deg); }
+    .flow-connector svg { width: 40px; height: 40px; transform: rotate(90deg); }
+    .hosting-card { grid-template-columns: 1fr; padding: 28px 24px; }
   }
-  @media (max-width: 480px) {
-    .card { min-width: 0; overflow-wrap: anywhere; }
-    .showcase { padding: 0 0 0 12px; }
-    .showcase .term { position: relative; width: 94%; margin: -22px 0 0 -12px; }
-    .showcase .term pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  @media (max-width: 520px) {
+    .hero { padding: 44px 0 48px; }
+    .showcase { padding: 0 0 0 10px; }
+    .term { position: relative; width: 95%; margin: -20px 0 0 -10px; }
+    .face { flex-direction: column; align-items: flex-start; gap: 4px; }
   }
 </style>
 </head>
 <body>
+<div class="topline" aria-hidden="true"></div>
 
 <nav>
   <div class="wrap">
@@ -227,30 +381,52 @@
 </nav>
 
 <header class="hero">
-  <div class="wrap">
+  <div class="hero-backdrop" aria-hidden="true"></div>
+  <div class="hero-grid" aria-hidden="true"></div>
+  <div class="wrap hero-cols">
     <div>
-      <span class="kicker">开源 · MIT · Rust 原生内核</span>
+      <span class="kicker"><span class="kicker-dot" aria-hidden="true"></span>开源 · MIT · Rust 原生内核</span>
       <h1>为 <span class="c">AI 时代</span>而生的<br>数据库工作台</h1>
       <p class="sub">在浏览器里查数据，把常用 SQL 保存到工作区。下次可以在脚本里按名称运行，也可以让 AI 助手来查。三个入口共用同一套连接和查询，默认只读。</p>
+
+      <div class="install-box">
+        <span class="dollar">$</span>
+        <span class="cmd-scroll" id="installcmd">curl -fsSL https://yiminspace.github.io/<wbr>quarry/<wbr>install.sh | sh</span>
+        <button type="button" onclick="navigator.clipboard.writeText('curl -fsSL https://yiminspace.github.io/quarry/install.sh | sh');this.textContent='✓';setTimeout(()=>this.textContent='复制',1200)" title="复制安装命令">复制</button>
+      </div>
+
       <div class="cta-row">
-        <div class="install">
-          <span class="dollar">$</span><span id="installcmd">curl -fsSL https://yiminspace.github.io/<wbr>quarry/<wbr>install.sh | sh</span>
-          <button onclick="navigator.clipboard.writeText('curl -fsSL https://yiminspace.github.io/quarry/install.sh | sh');this.textContent='✓';setTimeout(()=>this.textContent='⧉',1200)" title="复制">⧉</button>
-        </div>
-        <a class="btn btn-copper" href="https://github.com/yiminspace/quarry/blob/main/README.zh-CN.md#quickstart">试跑 SQLite 示例</a>
-        <a href="#hosting">为团队部署</a>
+        <a class="btn btn-copper" href="https://github.com/yiminspace/quarry/blob/main/README.zh-CN.md#quickstart">试跑 SQLite 示例 →</a>
+        <a class="btn btn-ghost" href="#hosting">为团队部署</a>
       </div>
     </div>
+
     <div class="showcase">
-      <img class="shot-hero" src="assets/gui-dark.png?v=020" alt="Quarry GUI — 数据网格、环境切换器与多标签编辑器">
+      <div class="shot-frame">
+        <img class="shot-hero" src="assets/gui-zh-dark.png" data-dark="assets/gui-zh-dark.png" data-light="assets/gui-zh-light.png" alt="Quarry GUI — 多环境切换胶囊、多类型着色数据网格与多标签 SQL 编辑器">
+      </div>
       <div class="term">
-        <div class="term-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span><span class="term-title">SQLite 示例</span></div>
-        <pre><span class="p1">$</span> <span class="cmd">qy --workspace "$demo" run open_orders</span>
+        <div class="term-bar">
+          <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+          <span class="term-title">SQLite 示例</span>
+          <div class="term-tabs" role="tablist" aria-label="命令行与 MCP 示例">
+            <button type="button" role="tab" aria-selected="true" class="showcase-tab is-active" data-showcase-tab="cli">CLI</button>
+            <button type="button" role="tab" aria-selected="false" class="showcase-tab" data-showcase-tab="mcp">MCP</button>
+          </div>
+        </div>
+        <div class="showcase-pane" data-showcase-pane="cli">
+          <pre><span class="p1">$</span> <span class="cmd">qy --workspace "$demo" run open_orders</span>
 <span class="ok">✓ exit 0</span> <span class="out">[{"open_orders":2}]</span>
 
 <span class="p1">$</span> <span class="cmd">qy --workspace "$demo" exec shop \
   --sql "DELETE FROM orders"</span>
 <span class="err">✗ exit 8</span> <span class="out">— 写入需要 --write</span></pre>
+        </div>
+        <div class="showcase-pane" data-showcase-pane="mcp" hidden>
+          <pre><span class="p1">▸</span> <span class="cmd">mcp.call("run_saved_query", {<span class="key">"name"</span>: <span class="ok">"open_orders"</span>})</span>
+<span class="out">{"columns":["open_orders"], "rows":[{"open_orders":<span class="num">2</span>}],
+ "elapsed_ms":<span class="num">1</span>, "truncated":<span class="num">false</span>}</span></pre>
+        </div>
       </div>
     </div>
   </div>
@@ -259,19 +435,35 @@
 <section id="why">
   <div class="wrap">
     <div class="eyebrow">为什么是 Quarry</div>
-    <h2 id="rails">让 AI 助手可靠地查询数据库</h2>
+    <h2 id="rails">让 AI 助手与脚本可靠地查询数据库</h2>
+    <p class="lede">不再临时拼装脆弱的连接串和裸命令行调用，用统一的结果契约与权限护栏收束人和 Agent 的每一次查询。</p>
     <div class="grid3">
-      <div class="card">
-        <h3><span class="ico" aria-hidden="true">{}</span> 结果可直接读取</h3>
-        <p>CLI 输出 JSON 行数组。MCP 还会返回列名、耗时，以及结果是否被截断。</p>
+      <div class="spot-card">
+        <div class="spot-body">
+          <div class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8l-4 4 4 4M17 8l4 4-4 4M14 4l-4 16"/></svg>
+          </div>
+          <h3>结果可直接程序化读取</h3>
+          <p>CLI 直接向标准输出打印 JSON 行数组。MCP 还会返回列名、执行耗时，以及结果是否因行数上限被截断。</p>
+        </div>
       </div>
-      <div class="card">
-        <h3><span class="ico" aria-hidden="true">▣</span> 写入需要授权</h3>
-        <p>浏览器查询只读。CLI 写入需要 <code>--write</code>，MCP 写入需服务端和当次调用同时授权。生产连接还要单独确认。</p>
+      <div class="spot-card">
+        <div class="spot-body">
+          <div class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          </div>
+          <h3>写入必须显式逐级授权</h3>
+          <p>浏览器工作台全程只读。CLI 写入需要 <code>--write</code>，MCP 写入需服务端和当次调用同时授权，生产连接还要额外确认。</p>
+        </div>
       </div>
-      <div class="card">
-        <h3><span class="ico" aria-hidden="true">±</span> 脚本能判断失败原因</h3>
-        <p>查询成功返回 <code>0</code>，写入被拦截返回 <code>8</code>。脚本可以据此决定下一步。<a href="https://github.com/yiminspace/quarry/blob/main/COMPATIBILITY.md">查看退出码</a></p>
+      <div class="spot-card">
+        <div class="spot-body">
+          <div class="card-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l6-6-6-6M12 19h8"/></svg>
+          </div>
+          <h3>确定性退出码驱动分支</h3>
+          <p>查询成功返回 <code>0</code>，未授权写入被拦截稳定返回 <code>8</code>，自动化脚本据此精准分流。<a href="https://github.com/yiminspace/quarry/blob/main/COMPATIBILITY.md">查看全部退出码 →</a></p>
+        </div>
       </div>
     </div>
   </div>
@@ -280,8 +472,8 @@
 <section id="gui">
   <div class="wrap">
     <div class="eyebrow">浏览器工作台</div>
-    <h2>从表结构查到结果</h2>
-    <p class="lede">用 <code>qy gui</code> 在同一处浏览本地连接和获准访问的云端数据库。可以对照表结构写 SQL、让助手解释查询，或将结果导出为 CSV 和 JSON。生产连接默认关闭自动执行。</p>
+    <h2>从表结构探索到结果导出</h2>
+    <p class="lede">运行 <code>qy gui</code> 即可在同一目录浏览本地工作区和获准访问的云端数据库。支持对照表结构编写 SQL、唤起内置 SQL 助手审阅改写，或一键导出 CSV / JSON。生产环境默认关闭自动执行。</p>
     <div class="preview-tools">
       <div class="engines">
         <span class="engine"><b>PostgreSQL</b></span>
@@ -290,32 +482,41 @@
         <span class="engine"><b>Redis</b></span>
         <a class="engine" href="https://github.com/yiminspace/quarry/blob/main/COMPATIBILITY.md"><b>Neptune</b> · 实验性</a>
       </div>
-      <button id="shotTheme" type="button" hidden data-dark-label="◐ 暗色主题" data-light-label="◑ 亮色主题"
-        style="background:var(--bg2);border:1px solid var(--line);border-radius:8px;color:var(--dim);padding:7px 14px;font-size:13px;cursor:pointer">◐ 暗色主题</button>
+      <button id="shotTheme" class="shot-toggle" type="button" hidden data-dark-label="◐ 切换暗色预览" data-light-label="◑ 切换亮色预览">◐ 切换暗色预览</button>
     </div>
-    <img class="shot" id="guiShot" src="assets/gui-light.png?v=020" data-light="assets/gui-light.png?v=020" data-dark="assets/gui-dark.png?v=020" alt="Quarry GUI — 数据网格、环境切换器与多标签编辑器" style="margin-top:14px">
+    <img class="shot" id="guiShot" src="assets/gui-zh-light.png" data-light="assets/gui-zh-light.png" data-dark="assets/gui-zh-dark.png" alt="Quarry GUI — 数据网格、工作区连接与多标签编辑器">
   </div>
 </section>
 
 <section id="workspace">
   <div class="wrap">
-    <div class="eyebrow">工作区</div>
-    <h2 id="faces">把查过的 SQL 留给下次用</h2>
-    <p class="lede">工作区用 <code>connections.toml</code> 定义连接，用 <code>.sql</code> 文件保存查询。比如这条统计待处理订单的 SQL，可以提交到项目仓库，数据库凭据留在本机。</p>
+    <div class="eyebrow">工作区复用</div>
+    <h2 id="faces">写好一次 SQL，留给三个入口长期复用</h2>
+    <p class="lede">工作区用 <code>connections.toml</code> 声明数据库，用普通 <code>.sql</code> 文件沉淀常用查询。SQL 文件可随项目提交进 Git 仓库共享，敏感凭据始终留在本机。</p>
     <div class="faces">
       <div class="code-pane">
-        <div class="head">queries/shop/open_orders.sql</div>
+        <div class="head">
+          <span>queries/shop/open_orders.sql</span>
+          <span>UTF-8 · SQL</span>
+        </div>
         <pre><span class="c">-- @name: open_orders
 -- @db: shop</span>
-<span class="k">SELECT</span> COUNT(*) <span class="k">AS</span> open_orders
+<span class="k">SELECT</span> <span class="fn">COUNT</span>(*) <span class="k">AS</span> open_orders
 <span class="k">FROM</span> orders
 <span class="k">WHERE</span> status = <span class="s">'open'</span>;</pre>
       </div>
-      <div class="arrow" aria-hidden="true">→</div>
+      <div class="flow-connector" aria-hidden="true">
+        <svg viewBox="0 0 56 120" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M2 60h24M26 60c10 0 10-42 26-42M26 60h26M26 60c10 0 10 42 26 42" stroke-opacity=".55"/>
+          <circle cx="52" cy="18" r="2.5" fill="currentColor"/>
+          <circle cx="52" cy="60" r="2.5" fill="currentColor"/>
+          <circle cx="52" cy="102" r="2.5" fill="currentColor"/>
+        </svg>
+      </div>
       <div class="face-col">
-        <div class="face"><code class="mono">qy gui</code><span class="tag">在编辑器中打开查询</span></div>
-        <div class="face"><code class="mono">qy run open_orders</code><span class="tag">在脚本中读取结果</span></div>
-        <div class="face"><code class="mono">qy mcp</code><span class="tag">让 AI 助手按名称调用</span></div>
+        <div class="face"><code class="mono">qy gui</code><span class="tag">在浏览器编辑器中打开并审阅</span></div>
+        <div class="face"><code class="mono">qy run open_orders</code><span class="tag">在定时脚本或 CI 中读取 JSON</span></div>
+        <div class="face"><code class="mono">qy mcp</code><span class="tag">让 AI 助手按查询名安全调用</span></div>
       </div>
     </div>
   </div>
@@ -323,19 +524,30 @@
 
 <section id="hosting">
   <div class="wrap">
-    <div class="eyebrow">团队部署</div>
-    <h2>让团队按权限访问数据库</h2>
-    <p class="lede">用官方 Docker 镜像部署工作台，通过内置管理员或现有身份系统登录。按数据库授予只读权限，连接凭据保存在服务器上。</p>
-    <div class="cta-row" style="margin-top:26px">
-      <a class="btn btn-copper" href="https://github.com/yiminspace/quarry/blob/main/docs/hosting.zh-CN.md">查看部署指南</a>
-      <a href="https://github.com/yiminspace/quarry/blob/main/crates/quarry-service/examples/embedded_host.rs">Rust 嵌入示例</a>
+    <div class="hosting-card">
+      <div>
+        <div class="eyebrow">团队自托管与嵌入</div>
+        <h2>让团队按 IAM 权限安全查库</h2>
+        <p class="lede">使用官方 Docker 镜像即可部署只读网页工作台，支持内置管理员或接入现有身份系统（OIDC / IAM）。数据库密码与 SSH 密钥仅驻留服务端，也可直接作为 Rust Crates 嵌入你的内部平台 CLI。</p>
+        <div class="cta-row" style="justify-content:flex-start;margin-top:26px">
+          <a class="btn btn-copper" href="https://github.com/yiminspace/quarry/blob/main/docs/hosting.zh-CN.md">查看团队部署指南 →</a>
+          <a class="btn btn-ghost" href="https://github.com/yiminspace/quarry/blob/main/crates/quarry-service/examples/embedded_host.rs">Rust 嵌入示例</a>
+        </div>
+      </div>
+      <div class="arch-diagram" aria-label="托管模式连接边界">
+        <div><b>托管网页工作台</b></div>
+        <div>├─ 远程只读查询 ──→ <span class="hl">IAM 托管服务端</span></div>
+        <div>│                    └─ 凭据不下发浏览器</div>
+        <div>└─ 个人历史 / Local → <b>配对的本机客户端</b></div>
+        <div>                     └─ 账号隔离 SQLite</div>
+      </div>
     </div>
   </div>
 </section>
 
 <footer>
   <div class="wrap">
-    <span>Quarry · MIT · macOS / Linux</span>
+    <span>Quarry · MIT 许可证 · 原生支持 macOS 与 Linux</span>
     <span><a href="https://github.com/yiminspace/quarry/blob/main/docs/install.md">安装指南</a> · <a href="https://github.com/yiminspace/quarry/releases">下载与校验和</a> · <a id="roadmap" href="https://github.com/yiminspace/quarry/blob/main/CHANGELOG.md">更新日志</a> · <a href="index.html">English</a></span>
   </div>
 </footer>

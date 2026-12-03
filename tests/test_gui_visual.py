@@ -91,11 +91,10 @@ def test_default_theme_is_dark_with_legacy_palette(page):
     assert page.evaluate("document.documentElement.dataset.mode") == "dark"
     assert _style(page, "body", "backgroundColor") == DARK["bg0"]
     assert _style(page, "body", "color") == DARK["fg"]
-    assert _style(page, "header", "backgroundColor") == DARK["bg1"]
-    # Run stays quieter than the active document until hover.
-    assert _style(page, ".run-split", "backgroundColor") == DARK["bg1"]
-    assert _style(page, "#runBtn", "backgroundColor") == "rgba(0, 0, 0, 0)"
-    assert _style(page, "#runBtn", "color") == DARK["accent"]
+    assert _style(page, "header", "backgroundColor") == DARK["bg0"]
+    assert _style(page, "section.vg-section", "backgroundColor") == DARK["bg1"]
+    assert _style(page, "#runBtn", "backgroundColor") == DARK["accent"]
+    assert _style(page, "#runBtn", "color") == DARK["accent_ink"]
 
 
 def test_light_theme_matches_legacy_palette(page):
@@ -103,10 +102,10 @@ def test_light_theme_matches_legacy_palette(page):
     assert page.evaluate("document.documentElement.dataset.mode") == "light"
     assert _style(page, "body", "backgroundColor") == LIGHT["bg0"]
     assert _style(page, "body", "color") == LIGHT["fg"]
-    assert _style(page, "header", "backgroundColor") == LIGHT["bg1"]
-    assert _style(page, ".run-split", "backgroundColor") == LIGHT["bg1"]
-    assert _style(page, "#runBtn", "backgroundColor") == "rgba(0, 0, 0, 0)"
-    assert _style(page, "#runBtn", "color") == LIGHT["accent"]
+    assert _style(page, "header", "backgroundColor") == LIGHT["bg0"]
+    assert _style(page, "section.vg-section", "backgroundColor") == LIGHT["bg1"]
+    assert _style(page, "#runBtn", "backgroundColor") == LIGHT["accent"]
+    assert _style(page, "#runBtn", "color") == LIGHT["accent_ink"]
 
 
 def _run_select_1(page):
@@ -213,7 +212,7 @@ def test_query_toolbar_keeps_its_own_chrome(page):
     # The query action row remains the card-toolbar shape after VoyageToolbar
     # moved the header arrangement onto its dedicated `.vg-topbar` class.
     selector = ".vg-toolbar.toolbar"
-    assert _style(page, selector, "padding") == "8px 14px"
+    assert _style(page, selector, "padding") == "8px 12px"
     assert _style(page, selector, "backgroundColor") == DARK["bg1"]
     assert _style(page, selector, "borderBottomWidth") == "1px"
 
@@ -311,7 +310,7 @@ def _token_color(page, name: str) -> str:
     return page.evaluate(
         """(name) => {
           const probe = document.createElement('span');
-          probe.style.color = `var(${name})`;
+          probe.style.color = name.startsWith('--') ? `var(${name})` : name;
           document.body.appendChild(probe);
           const value = getComputedStyle(probe).color;
           probe.remove();
@@ -394,17 +393,18 @@ def test_production_context_tokens(page, theme, mode, lang):
             expected.remove(); actual.remove(); return equal;
         }''', [token, blend])
     for selector, prop, token in [
-        ('header', 'backgroundColor', '--surf-1'),
-        ('.qhead', 'backgroundColor', '--surf-1'),
-        ('.qhead', 'borderBottomColor', '--line'),
+        ('header', 'backgroundColor', '--bg0'),
+        ('section.vg-section', 'backgroundColor', '--surf-1'),
+        ('.qhead', 'backgroundColor', 'color-mix(in srgb,var(--surf-2) 70%,var(--surf-1))'),
+        ('.qhead', 'borderBottomColor', '--ui-border'),
         ('.edwrap', 'backgroundColor', '--production-surface'),
         ('.dbrow.on', 'backgroundColor', '--production-selection'),
         ('.dbrow.on', 'color', '--fg'),
         ('#prodBadge', 'color', '--production-fg'),
         ('#prodBadge', 'backgroundColor', '--production-selection'),
         ('#runBtn', 'color', '--production-fg'),
-        ('.run-split', 'backgroundColor', '--surf-1'),
-        ('.run-split', 'borderTopColor', '--line'),
+        ('.run-split', 'backgroundColor', '--production-selection'),
+        ('.run-split', 'borderTopColor', '--production-line'),
     ]:
         assert _style(page, selector, prop) == _token_color(page, token), (theme, mode, selector, prop)
     assert page.locator('.dbrow.on').evaluate('''el =>
@@ -480,11 +480,11 @@ def test_run_mode_menu_tokens_and_geometry(page, theme, mode, lang):
     assert _style(page, '.run-controls', 'position') == 'relative'
     assert _style(page, '.run-split', 'height') == '30px'
     assert _style(page, '.run-split', 'borderTopWidth') == '1px'
-    assert _style(page, '.run-split', 'borderRadius') == '6px'
+    assert _style(page, '.run-split', 'borderRadius') == '7px'
     assert _style(page, '#runBtn', 'borderTopWidth') == '0px'
-    assert _style(page, '#runBtn', 'backgroundColor') == 'rgba(0, 0, 0, 0)'
+    assert _style(page, '#runBtn', 'backgroundColor') == _token_color(page, '--acc')
     assert _style(page, '#runModeBtn', 'borderLeftWidth') == '1px'
-    assert _style(page, '#runModeBtn', 'width') == '86px'
+    assert _style(page, '#runModeBtn', 'width') == '82px'
     assert _style(page, '.tab-context', 'width') == '104px'
     assert page.locator('.tab-context').inner_text() == ''
     geometry = None
@@ -506,11 +506,11 @@ def test_run_mode_menu_tokens_and_geometry(page, theme, mode, lang):
         else:
             assert current_geometry == geometry, (theme, mode, lang, current_geometry, geometry)
         for selector, prop, token in [
-            ('.run-split', 'backgroundColor', '--surf-1'),
-            ('.run-split', 'borderTopColor', '--line'),
-            ('#runBtn', 'color', '--acc'),
+            ('.run-split', 'backgroundColor', 'color-mix(in srgb,var(--acc) 10%,var(--surf-1))'),
+            ('.run-split', 'borderTopColor', 'color-mix(in srgb,var(--acc) 55%,var(--line))'),
+            ('#runBtn', 'color', '--fill-ink'),
             ('#runModeBtn', 'color', '--acc' if enabled else '--fg2'),
-            ('#runModeBtn', 'borderLeftColor', '--line'),
+            ('#runModeBtn', 'borderLeftColor', 'color-mix(in srgb,var(--acc) 35%,var(--line))'),
         ]:
             assert _style(page, selector, prop) == _token_color(page, token), (
                 theme, mode, enabled, selector, prop,
@@ -577,7 +577,7 @@ def test_engine_tag_differs_from_workspace_origin(page):
     page.locator(".dbrow small.vg-engine-tag").wait_for()
     engine = page.locator(".dbrow small.vg-engine-tag").first
     assert _style(page, ".dbrow small.vg-engine-tag", "color") == _token_color(page, "--fg3")
-    assert _style(page, ".dbrow small.vg-engine-tag", "backgroundColor") in ("rgba(0, 0, 0, 0)", "transparent")
+    assert _style(page, ".dbrow small.vg-engine-tag", "backgroundColor") == _token_color(page, "color-mix(in srgb, var(--fg3) 10%, transparent)")
     fam = engine.evaluate("el => getComputedStyle(el).fontFamily")
     assert "monospace" in fam.lower() or "mono" in fam.lower() or "Menlo" in fam
     origin = page.locator(".vg-ws-note")
@@ -590,7 +590,7 @@ def test_engine_tag_differs_from_workspace_origin(page):
 def test_table_filter_uses_surface_tokens(page):
     _select_testpg(page)
     page.locator(".sidebar-searchbar .tsearch").wait_for()
-    assert _style(page, ".vg-tfilter", "backgroundColor") == _token_bg(page, "--bg2")
+    assert _style(page, ".sidebar-searchbar .vg-tfilter", "backgroundColor") == _token_bg(page, "--surf-1")
     assert _style(page, ".sidebar-searchbar .tsearch", "backgroundColor") in ("rgba(0, 0, 0, 0)", "transparent")
     assert page.locator(".vg-tfilter .ti-search").count() == 1
     assert page.locator(".dbrow.on .treload").count() == 1
@@ -626,7 +626,7 @@ def test_tab_menu_uses_surface_tokens_and_fixed_controls(page, mode):
         ('.tab-menu-panel', 'backgroundColor', '--surf-1'),
         ('.tab-menu-panel input', 'backgroundColor', '--surf-2'),
         ('.tab-menu-panel input', 'color', '--fg'),
-        ('.tab-controls', 'borderLeftColor', '--line'),
+        ('.tab-controls', 'borderLeftColor', '--ui-line'),
     ]:
         assert page.evaluate('''([selector, prop, token]) => {
             const expected=document.createElement('span');
@@ -640,7 +640,7 @@ def test_tab_menu_uses_surface_tokens_and_fixed_controls(page, mode):
         const color = getComputedStyle(expected).color; expected.remove();
         const tab = document.querySelector('#tabs .on');
         return getComputedStyle(tab, '::after').backgroundColor === color &&
-          getComputedStyle(tab).borderRadius === '0px' &&
+          getComputedStyle(tab).borderRadius === '7px' &&
           getComputedStyle(document.querySelector('#tabs')).scrollbarWidth === 'none';
     }""")
     assert page.locator('#tabScrollLeft').count() == 0
@@ -679,15 +679,17 @@ def test_empty_workbench_uses_tokens(page, tmp_path, mode):
 @pytest.mark.parametrize("mode", ["dark", "light"])
 def test_workbench_compact_spacing(page, mode):
     page.evaluate("mode => document.documentElement.dataset.mode = mode", mode)
-    assert _style(page, '.qhead', 'padding') == '8px 14px'
-    assert _style(page, '.tab-navigation', 'height') == '36px'
+    assert _style(page, '.qhead', 'padding') == '0px 8px 0px 10px'
+    assert _style(page, '.qhead', 'height') == '30px'
+    assert _style(page, '.tab-navigation', 'height') == '42px'
     assert _style(page, '.run-split', 'height') == '30px'
     assert _style(page, '#runBtn', 'fontSize') == '12px'
     for selector in ['#fmtBtn', '#expBtn', '#csvBtn', '#jsonBtn', '#histBtn', '#linkBtn']:
         assert _style(page, selector, 'height') == '30px'
         assert _style(page, selector, 'fontSize') == '12px'
-    assert _style(page, '#sql', 'paddingLeft') == '14px'
-    assert _style(page, '.toolbar', 'paddingLeft') == '14px'
+    assert _style(page, '.ed-gutter', 'minWidth') == '26px'
+    assert _style(page, '#sql', 'paddingLeft') == '10px'
+    assert _style(page, '.toolbar', 'paddingLeft') == '12px'
 
 
 @pytest.mark.parametrize('mode', ['dark', 'light'])
@@ -772,22 +774,22 @@ def test_assistant_chrome_tracks_theme_tokens(page, tmp_path, monkeypatch, langu
         page.mouse.move(500, 30)
         rail = '[data-testid="assistant-open"]'
         assert page.locator(rail + ' .assistant-rail-name').inner_text() == ('SQL 助手' if language == 'zh' else 'SQL Assistant')
-        assert page.locator(rail + ' i').count() == 0
+        assert page.locator(rail + ' i.ti-sparkles').count() == 1
         bounds = page.locator(rail).bounding_box()
-        assert bounds['height'] == 88
+        assert bounds['height'] == 118
         child = page.locator(rail + ' .assistant-rail-name')
         box = child.bounding_box()
         assert bounds['x'] <= box['x'] < box['x'] + box['width'] <= bounds['x'] + bounds['width']
         assert bounds['y'] <= box['y'] < box['y'] + box['height'] <= bounds['y'] + bounds['height']
         assert child.evaluate('el => getComputedStyle(el).writingMode') == 'vertical-rl'
-        assert _style(page, rail + ' .assistant-rail-name', 'fontSize') == '12px'
+        assert _style(page, rail + ' .assistant-rail-name', 'fontSize') == '11px'
         page.screenshot(path=str(tmp_path / f'assistant-chrome-{language}-{mode}-collapsed.png'))
         colors = token_color(rail + ' .assistant-rail-name', 'color', '--acc')
         assert colors['actual'] == colors['expected']
-        colors = token_color(rail, 'backgroundColor', 'color-mix(in srgb,var(--acc) 8%,var(--surf-2))')
+        colors = token_color(rail, 'backgroundColor', 'color-mix(in srgb,var(--acc) 9%,var(--surf-1))')
         assert colors['actual'] == colors['expected']
         page.locator(rail).hover()
-        colors = token_color(rail, 'backgroundColor', 'color-mix(in srgb,var(--acc) 14%,var(--surf-2))')
+        colors = token_color(rail, 'backgroundColor', 'color-mix(in srgb,var(--acc) 16%,var(--surf-2))')
         assert colors['actual'] == colors['expected']
         assert _style(page, rail, 'color') == _token_color(page, '--acc')
         page.locator(rail).click()
@@ -1091,3 +1093,37 @@ def test_result_image_chrome_uses_theme_tokens(page_sqlite, mode):
     page.set_viewport_size({'width': 390, 'height': 844})
     assert page.locator('#imagePreview').evaluate('el => el.getBoundingClientRect().width <= innerWidth')
     page.keyboard.press('Escape')
+
+
+@pytest.mark.parametrize('lang', ['en', 'zh'])
+def test_workbench_toolbar_single_row_and_natural_grid_columns(page, lang):
+    page.set_viewport_size({'width': 1220, 'height': 600})
+    page.route('**/api/queries', lambda route: route.fulfill(json=[{
+        'name': 'open_orders', 'db': 'testpg', 'desc': 'Count orders',
+        'sql': "SELECT COUNT(*) AS total_customers FROM customers", 'params': []}]))
+    page.reload(wait_until='networkidle')
+    if lang == 'zh':
+        with page.expect_navigation(wait_until='networkidle'):
+            page.locator('.vg-lang-switch').click()
+        page.wait_for_function("document.querySelector('#runLbl')?.textContent === '运行'")
+    _select_testpg(page)
+    page.locator('[data-q="open_orders"]').first.click()
+    page.locator('#copySavedBtn').wait_for()
+    # All toolbar actions stay aligned on one horizontal row without wrapping #linkBtn.
+    ys = [
+        page.locator(sel).bounding_box()['y']
+        for sel in ('#runBtn', '#copySavedBtn', '#fmtBtn', '#expBtn', '#csvBtn', '#jsonBtn', '#maxRows', '#histBtn', '#linkBtn')
+    ]
+    assert max(ys) - min(ys) <= 1, ys
+    csv_box = page.locator('#csvBtn').bounding_box()
+    json_box = page.locator('#jsonBtn').bounding_box()
+    assert abs(json_box['x'] - (csv_box['x'] + csv_box['width'])) <= 1
+
+    # Single-column aggregate result stays compact instead of stretching across the viewport.
+    page.locator('#copySavedBtn').click()
+    page.locator('#runBtn').click()
+    _run_result(page)
+    grid_width = page.locator('#grid').bounding_box()['width']
+    table_width = page.locator('#grid .vg-table').bounding_box()['width']
+    assert table_width < grid_width * 0.5
+    assert _style(page, '#hl .tok-fn', 'color') == _token_color(page, '--num')

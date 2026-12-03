@@ -7,6 +7,8 @@ pre-1.0 history followed the earlier development policy.
 
 ## [Unreleased]
 
+- Polish the browser workbench and bilingual website: float the query workbench as an inset card over a recessed shell, merge the connection capsule with pill tabs, add a compact SQL line-number gutter, shortcut hint and function highlighting, make Run the primary copper action alongside grouped CSV/JSON export controls on one toolbar row, size narrow result tables to their content, and refresh the website, social preview and README screenshots with multi-environment typed data and an above-the-fold CLI/MCP hero.
+
 - Default the English and Chinese website to dark and remember the theme selected from the navigation. The homepage hero screenshot matches the site theme. The workbench section preview defaults to the opposite theme and can be toggled independently.
 
 - Refresh the English and Chinese website and READMEs with a hands-on SQLite quickstart showing how to reuse a saved query in the browser, CLI and MCP.

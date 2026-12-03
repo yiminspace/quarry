@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { t } from "./i18n";
 import { cloudRouteVisible, displayConnectionEnvironment, useConnStore } from "./store/connStore";
 import { sameTabGroup, tabTitle, useTabsStore, type Tab } from "./store/tabsStore";
 
 export type TabBarProps = {
   isProduction?: boolean;
+  context?: ReactNode;
   /** Called instead of the store's own switch so the caller can re-point the
    * connection/editor to the target tab's db/env first. */
   onSwitch: (tab: Tab) => void;
@@ -16,7 +17,7 @@ export type TabBarProps = {
 /** The editor tab bar — legacy DOM: `.tabs > .tab[data-i] > .lbl/.x` plus the
  * dashed `#tabAdd` button; double-click renames in place, drag reorders,
  * middle-click closes. */
-export default function TabBar({ onSwitch, onClose, isProduction = false }: TabBarProps) {
+export default function TabBar({ onSwitch, onClose, isProduction = false, context }: TabBarProps) {
   const storedTabs = useTabsStore((s) => s.tabs);
   const groups = useConnStore((s) => s.groups);
   const allTabs = storedTabs.filter((tab) => cloudRouteVisible(groups, tab.env));
@@ -101,6 +102,7 @@ export default function TabBar({ onSwitch, onClose, isProduction = false }: TabB
 
   return (
     <div className="tab-navigation">
+    {context}
     <div className="vg-tabs tabs" id="tabs" role="tablist" aria-label={t("query_tabs")} ref={stripRef}>
       {tabs.map((tab, i) => (
         <span

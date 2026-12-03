@@ -37,9 +37,11 @@ const FROM_LIKE_KEYWORD = /^(from|join|into|update)$/i;
 const TABLE_DOT_COL = /((?:[A-Za-z_][\w$]*\.)?[A-Za-z_][\w$]*)\.([\w$]*)$/;
 const BARE_WORD = /([A-Za-z_][\w$]*)$/;
 
-// The legacy highlighter's keyword set, verbatim.
+// SQL keywords vs built-in aggregate/scalar functions (using Voyage's .vg-tok-fn).
+const FUNCTION_RE =
+  /\b(count|sum|avg|min|max|coalesce|nullif|cast|extract|date_trunc|now|lower|upper|length|round|row_number|rank|dense_rank|array_agg|string_agg|json_agg|jsonb_agg)\b(?=\s*\()/gi;
 const KEYWORD_RE =
-  /\b(select|from|where|and|or|not|in|is|null|order|by|group|having|limit|offset|join|left|right|inner|outer|on|as|distinct|count|sum|avg|min|max|insert|update|delete|set|values|into|create|drop|alter|table|with|case|when|then|else|end|asc|desc|between|like|ilike|union|all)\b/gi;
+  /\b(select|from|where|and|or|not|in|is|null|order|by|group|having|limit|offset|join|left|right|inner|outer|on|as|distinct|insert|update|delete|set|values|into|create|drop|alter|table|with|case|when|then|else|end|asc|desc|between|like|ilike|union|all)\b/gi;
 
 const MIRROR_PROPS: Array<[keyof CSSStyleDeclaration, string]> = [
   ["fontFamily", "font-family"],
@@ -66,6 +68,7 @@ function highlightSql(text: string): string {
   h = h.replace(/(--[^\n]*)/g, '<span class="vg-tok-cm tok-cm">$1</span>');
   h = h.replace(/('(?:[^']|'')*')/g, '<span class="vg-tok-str tok-str">$1</span>');
   h = h.replace(/\b(\d+\.?\d*)\b/g, '<span class="vg-tok-num tok-num">$1</span>');
+  h = h.replace(FUNCTION_RE, '<span class="vg-tok-fn tok-fn">$&</span>');
   h = h.replace(KEYWORD_RE, '<span class="vg-tok-kw tok-kw">$&</span>');
   return h + "\n";
 }
@@ -115,6 +118,7 @@ export default function SqlEditor({
 }: SqlEditorProps) {
   const taRef = useRef<HTMLTextAreaElement | null>(null);
   const hlRef = useRef<HTMLPreElement | null>(null);
+  const gutterRef = useRef<HTMLDivElement | null>(null);
   const pendingCaretRef = useRef<number | null>(null);
   const columnsCacheRef = useRef<Record<string, string[]>>({});
   const inFlightRef = useRef<Set<string>>(new Set());
@@ -137,7 +141,9 @@ export default function SqlEditor({
   }, []);
 
   useEffect(() => {
-    if (hlRef.current) hlRef.current.scrollTop = taRef.current?.scrollTop ?? 0;
+    const top = taRef.current?.scrollTop ?? 0;
+    if (hlRef.current) hlRef.current.scrollTop = top;
+    if (gutterRef.current) gutterRef.current.scrollTop = top;
   }, [value]);
 
   useEffect(() => {
@@ -303,37 +309,50 @@ export default function SqlEditor({
   };
 
   const placeholder = !db ? t("ph_sql_first") : isRedis ? t("ph_redis") : t("ph_sql");
+  const lineCount = Math.max(1, value.split("\n").length);
 
   return (
     <>
       <div className="vg-edwrap edwrap" style={{ height: embedded ? "100%" : editorHeight }}>
-        <pre
-          id="hl"
-          aria-hidden="true"
-          ref={hlRef}
-          dangerouslySetInnerHTML={{ __html: highlightSql(value) }}
-        />
-        <textarea
-          id="sql"
-          aria-describedby={isProduction ? "prodBadge" : undefined}
-          readOnly={readOnly}
-          title={readOnly ? t("saved_readonly") : undefined}
-          ref={taRef}
-          spellCheck={false}
-          placeholder={placeholder}
-          value={value}
-          onChange={(e) => {
-            acDismissedRef.current = false;
-            onChange(e.target.value);
-            requestAnimationFrame(updateSuggestions);
-          }}
-          onScroll={(e) => {
-            if (hlRef.current) hlRef.current.scrollTop = e.currentTarget.scrollTop;
-            closeAc();
-          }}
-          onBlur={() => window.setTimeout(closeAc, 120)}
-          onKeyDown={onKeyDown}
-        />
+        <div className="ed-gutter" ref={gutterRef} aria-hidden="true">
+          {Array.from({ length: lineCount }, (_, idx) => (
+            <div key={idx}>{idx + 1}</div>
+          ))}
+        </div>
+        <div className="ed-stage">
+          <pre
+            id="hl"
+            aria-hidden="true"
+            ref={hlRef}
+            dangerouslySetInnerHTML={{ __html: highlightSql(value) }}
+          />
+          <textarea
+            id="sql"
+            aria-describedby={isProduction ? "prodBadge" : undefined}
+            readOnly={readOnly}
+            title={readOnly ? t("saved_readonly") : undefined}
+            ref={taRef}
+            spellCheck={false}
+            placeholder={placeholder}
+            value={value}
+            onChange={(e) => {
+              acDismissedRef.current = false;
+              onChange(e.target.value);
+              requestAnimationFrame(updateSuggestions);
+            }}
+            onScroll={(e) => {
+              const top = e.currentTarget.scrollTop;
+              if (hlRef.current) hlRef.current.scrollTop = top;
+              if (gutterRef.current) gutterRef.current.scrollTop = top;
+              closeAc();
+            }}
+            onBlur={() => window.setTimeout(closeAc, 120)}
+            onKeyDown={onKeyDown}
+          />
+          <span className="ed-shortcut" aria-hidden="true">
+            <kbd>⌘</kbd><kbd>↵</kbd>
+          </span>
+        </div>
       </div>
       {!embedded && <div
         className="vg-hresizer hresizer"
