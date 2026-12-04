@@ -38,6 +38,11 @@
   font-weight:700;
   box-shadow:inset 0 1px 0 color-mix(in srgb,var(--on-fg) 22%,transparent), 0 2px 8px color-mix(in srgb,var(--acc) 28%,transparent);
 }
+.vg-logo .brand-mark{
+  width:100%;
+  height:100%;
+  display:block;
+}
 #side.vg-aside{
   background:var(--bg0);
   border-right:0;

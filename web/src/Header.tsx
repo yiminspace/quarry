@@ -1,3 +1,4 @@
+import BrandMark from "./BrandMark";
 import PlatformStatus from "./PlatformStatus";
 import { PLATFORM_MODE } from "./platform";
 import { VoyageToolbar } from "@yiminlab/voyage/react";
@@ -85,7 +86,7 @@ export default function Header() {
         target="_blank"
         rel="noreferrer"
       >
-        <span className="vg-logo logo" aria-hidden="true">Q</span>
+        <span className="vg-logo logo" aria-hidden="true"><BrandMark /></span>
         <span className="vg-brand brand">Quarry</span>
       </a>
       <span className="vg-ws ws" id="ws" title={workspaces.join("\n")}>

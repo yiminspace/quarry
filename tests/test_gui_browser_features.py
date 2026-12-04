@@ -255,7 +255,11 @@ def test_app_uses_distinct_svg_favicon(page):
     assert icon.get_attribute("href") == "/quarry/favicon.svg"
     response = page.request.get(icon.evaluate("node => node.href"))
     assert response.ok
-    assert "<text" not in response.text()
+    favicon_svg = response.text()
+    assert "<text" not in favicon_svg
+    brand_svg = page.locator(".vg-logo svg.brand-mark")
+    assert brand_svg.count() == 1
+    assert brand_svg.locator("path").count() >= 2
 
 
 # ---------------------------------------------------------------------------

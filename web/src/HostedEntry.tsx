@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore, type ReactNode } from "react";
+import BrandMark from "./BrandMark";
 import { hostedConfig, hostedConfigurationError, signIn } from "./hostedAuth";
 import { CLI_SESSION_MODE, PLATFORM_MODE, platformSnapshot, subscribePlatform } from "./platform";
 import { t } from "./i18n";
@@ -15,7 +16,7 @@ export default function HostedEntry({ children }: { children: ReactNode }) {
     if (state.account && state.remote === "connected") return children;
     return <main className="hosted-entry">
       <section className="hosted-login" aria-labelledby="hosted-login-title">
-        <div className="vg-logo logo">Q</div>
+        <div className="vg-logo logo" aria-hidden="true"><BrandMark /></div>
         <h1 id="hosted-login-title">{t("hosted_sign_in")}</h1>
         <p role="status">{t("hosted_reopen_bcli")}</p>
       </section>
@@ -26,7 +27,7 @@ export default function HostedEntry({ children }: { children: ReactNode }) {
   const auth = hostedConfig().auth;
   return <main className="hosted-entry">
     <section className="hosted-login" aria-labelledby="hosted-login-title">
-      <div className="vg-logo logo">Q</div>
+      <div className="vg-logo logo" aria-hidden="true"><BrandMark /></div>
       <h1 id="hosted-login-title">{t("hosted_sign_in")}</h1>
       {platformSnapshot().error && <p role="alert">{platformSnapshot().error}</p>}
       {configurationError ? <>
