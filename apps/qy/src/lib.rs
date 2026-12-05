@@ -1661,7 +1661,18 @@ async fn select_target(
         return Err(Failure::invalid("No cloud database provider is configured"));
     }
     if federation.is_none() && !federated_cli::is_local_id(db) && !federated_cli::is_cloud_id(db) {
-        return Ok(Target::local(host.resolve(db, env, None)?));
+        if let Ok(record) = host.resolve(db, env, None) {
+            return Ok(Target::local(record));
+        }
+        if env.is_none() {
+            if let Some((name_part, env_part)) = db.rsplit_once('@') {
+                if !name_part.is_empty() && !env_part.is_empty() {
+                    if let Ok(record) = host.resolve(name_part, Some(env_part), None) {
+                        return Ok(Target::local(record));
+                    }
+                }
+            }
+        }
     }
     let catalog = match federation {
         Some(federation) if source == Some(Source::Cloud) || federated_cli::is_cloud_id(db) => {

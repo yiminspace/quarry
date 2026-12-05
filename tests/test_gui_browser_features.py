@@ -8548,8 +8548,8 @@ def test_close_stale_tabs_preserves_sql_in_history(page):
         """([oldTs]) => {
             const now = Date.now();
             localStorage.setItem("qy_tabs", JSON.stringify([
-              { id: "t1", db: "testpg", env: "test", sql: "select 'active_tab'", visited: now },
-              { id: "t2", db: "testpg", env: "test", sql: "select 'stale_tab_sql'", visited: oldTs }
+              { id: "t1", db: "testpg", env: "test", sql: "select 'active_tab'", visited: 2, lastActiveAt: now },
+              { id: "t2", db: "testpg", env: "test", sql: "select 'stale_tab_sql'", visited: 1, lastActiveAt: oldTs }
             ]));
             localStorage.setItem("qy_ati", "0");
             localStorage.removeItem("qy_tabres");
@@ -8558,12 +8558,16 @@ def test_close_stale_tabs_preserves_sql_in_history(page):
     )
     page.reload()
     page.wait_for_selector("#tabs .tab")
-    assert page.locator("#tabs .tab").count() == 2
+    # Create a real fresh tab via UI and switch back to t1 so fresh tab must NOT be classified as stale.
+    page.locator("#tabAdd").click()
+    _set_sql(page, "select 'fresh_tab_sql'")
+    page.locator('#tabs .tab[data-i="0"]').click()
+    assert page.locator("#tabs .tab").count() == 3
 
     page.locator("#tabList").click()
     page.locator("#closeStaleTabs").click()
     page.wait_for_timeout(150)
-    assert page.locator("#tabs .tab").count() == 1
+    assert page.locator("#tabs .tab").count() == 2
     assert "active_tab" in page.locator("#sql").input_value()
     # UX invariant: closing stale tab preserves its SQL in history.
     hist = page.evaluate("localStorage.getItem('qy_hist') || ''")

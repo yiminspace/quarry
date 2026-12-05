@@ -79,4 +79,14 @@ describe("formatCliExecCommand", () => {
       sql: "SELECT 1",
     })).toBe("qy exec 'f:abc123' --sql 'SELECT 1'");
   });
+
+  it("uses exact local target ID instead of synthetic GUI disambiguation aliases", () => {
+    const localId = "local:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef:auth_db";
+    expect(formatCliExecCommand({
+      db: "local-db:0123456789abcdef:auth_db",
+      env: `local-target:${localId}`,
+      targetId: localId,
+      sql: "SELECT 1",
+    })).toBe(`qy exec '${localId}' --sql 'SELECT 1'`);
+  });
 });

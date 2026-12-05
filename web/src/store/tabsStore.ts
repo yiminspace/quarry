@@ -20,6 +20,8 @@ export type Tab = {
   workspace?: string | null;
   targetId?: string;
   visited?: number;
+  /** Wall-clock epoch ms of last activation, used for inactivity pruning. */
+  lastActiveAt?: number;
   savedQueryId?: string;
   /** Independent from the tab lifetime; durable history lives on the backend. */
   conversationId?: string;
@@ -46,7 +48,8 @@ export function mostRecent(tabs: Tab[]): Tab | undefined {
 
 function visit(tabs: Tab[], id: TabId): Tab[] {
   const next = Math.max(0, ...tabs.map((tab) => tab.visited ?? 0)) + 1;
-  return tabs.map((tab) => tab.id === id ? { ...tab, visited: next } : tab);
+  const now = Date.now();
+  return tabs.map((tab) => tab.id === id ? { ...tab, visited: next, lastActiveAt: now } : tab);
 }
 
 /** Per-tab result snapshot, tagged with the connection that PRODUCED the
@@ -209,6 +212,7 @@ function readInitial(): { tabs: Tab[]; activeId: TabId; results: Record<TabId, T
     workspace: tb.workspace,
     targetId: typeof tb.targetId === "string" ? tb.targetId : undefined,
     visited: Number.isFinite(tb.visited) ? tb.visited : 0,
+    lastActiveAt: Number.isFinite(tb.lastActiveAt) ? tb.lastActiveAt : undefined,
     savedQueryId: typeof tb.savedQueryId === "string" ? tb.savedQueryId : undefined,
     conversationId: typeof tb.conversationId === "string" ? tb.conversationId : undefined,
     sqlRevision: Number.isSafeInteger(tb.sqlRevision) ? tb.sqlRevision : 0,
@@ -223,7 +227,7 @@ function persistTabs(tabs: Tab[], activeId: TabId): void {
   try {
     personalStorage.setItem(
       TABS_KEY,
-      JSON.stringify(tabs.map((tb) => ({ id: tb.id, sql: tb.sql, db: tb.db, env: tb.env, title: tb.title, workspace: tb.workspace, targetId: tb.targetId, visited: tb.visited, savedQueryId: tb.savedQueryId, conversationId: tb.conversationId, sqlRevision: tb.sqlRevision, refreshAfterHours: tb.refreshAfterHours }))),
+      JSON.stringify(tabs.map((tb) => ({ id: tb.id, sql: tb.sql, db: tb.db, env: tb.env, title: tb.title, workspace: tb.workspace, targetId: tb.targetId, visited: tb.visited, lastActiveAt: tb.lastActiveAt, savedQueryId: tb.savedQueryId, conversationId: tb.conversationId, sqlRevision: tb.sqlRevision, refreshAfterHours: tb.refreshAfterHours }))),
     );
     personalStorage.setItem(ATI_KEY, String(tabs.findIndex((t) => t.id === activeId)));
   } catch {

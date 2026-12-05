@@ -87,11 +87,19 @@ export function formatCliExecCommand(payload: CliExecCommandPayload): string {
   }
   parts.push("exec");
   const isCloudTarget = payload.targetId?.startsWith("f:") || payload.env?.startsWith("cloud:");
+  const isSyntheticLocal = payload.db.startsWith("local-db:") || payload.env?.startsWith("local-target:");
+  const exactLocalId = payload.targetId?.startsWith("local:")
+    ? payload.targetId
+    : payload.env?.startsWith("local-target:")
+      ? payload.env.slice("local-target:".length)
+      : undefined;
   if (isCloudTarget && payload.targetId) {
     parts.push(shellSingleQuote(payload.targetId));
+  } else if (isSyntheticLocal && exactLocalId) {
+    parts.push(shellSingleQuote(exactLocalId));
   } else {
     parts.push(shellSingleQuote(payload.db));
-    if (payload.env && !payload.env.startsWith("cloud:") && !payload.env.startsWith("remote:")) {
+    if (payload.env && !payload.env.startsWith("cloud:") && !payload.env.startsWith("remote:") && !payload.env.startsWith("local-target:")) {
       parts.push("--env", shellSingleQuote(payload.env));
     }
   }

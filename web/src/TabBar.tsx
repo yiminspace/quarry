@@ -40,7 +40,7 @@ export default function TabBar({ onSwitch, onClose, isProduction = false, contex
   const [overflow, setOverflow] = useState({ left: false, right: false });
   const STALE_TAB_MS = 7 * 24 * 60 * 60 * 1000;
   const staleTabs = tabs.filter(
-    (tab) => tab.id !== activeId && (tab.visited ?? 0) > 0 && Date.now() - (tab.visited ?? 0) > STALE_TAB_MS,
+    (tab) => tab.id !== activeId && typeof tab.lastActiveAt === "number" && tab.lastActiveAt > 0 && Date.now() - tab.lastActiveAt > STALE_TAB_MS,
   );
   const searchableTabs = searchAllDbs ? allTabs : tabs;
   const filteredMenuTabs = searchableTabs.filter((tab) => {
