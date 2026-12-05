@@ -231,9 +231,12 @@ function persistTabs(tabs: Tab[], activeId: TabId): void {
   }
 }
 
+const MAX_PERSISTED_RESULT_TABS = 15;
+
 /** Persist bounded tab results index-aligned with qy_tabs and tagged with the
- * producing connection. Active-tab-first packing keeps both serialization
- * work and localStorage usage below a deterministic budget. */
+ * producing connection. Active-tab-first + LRU (by `visited`) packing keeps
+ * serialization work and storage usage below a deterministic budget even with
+ * 50+ open tabs. */
 function persistResults(tabs: Tab[], activeId: TabId, results: Record<TabId, TabResultSnapshot>): void {
   const pack = (tab: Tab): StoredResult => {
     const snap = results[tab.id];
@@ -246,11 +249,16 @@ function persistResults(tabs: Tab[], activeId: TabId, results: Record<TabId, Tab
   };
   const packed: StoredResult[] = tabs.map(() => null);
   let remaining = MAX_PERSISTED_RESULTS_BYTES;
+  let keptCount = 0;
   const activeIndex = tabs.findIndex((tab) => tab.id === activeId);
-  const order = [activeIndex, ...tabs.map((_, i) => i)].filter(
-    (i, pos, all) => i >= 0 && all.indexOf(i) === pos,
-  );
+  const othersByRecency = tabs
+    .map((tab, i) => ({ i, visited: tab.visited ?? 0 }))
+    .filter(({ i }) => i !== activeIndex)
+    .sort((a, b) => b.visited - a.visited || b.i - a.i)
+    .map(({ i }) => i);
+  const order = activeIndex >= 0 ? [activeIndex, ...othersByRecency] : othersByRecency;
   for (const i of order) {
+    if (keptCount >= MAX_PERSISTED_RESULT_TABS) break;
     const snap = results[tabs[i].id];
     if (!snap?.result || federatedRoute(snap.queryEnv) || !isResultSnapshotPersistable(snap)) continue;
     const bytes = snap.result.downloadBytes;
@@ -264,6 +272,7 @@ function persistResults(tabs: Tab[], activeId: TabId, results: Record<TabId, Tab
       remaining = 0;
     }
     packed[i] = pack(tabs[i]);
+    keptCount += 1;
   }
   const serialized = JSON.stringify(packed);
   try {

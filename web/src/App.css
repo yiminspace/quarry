@@ -264,6 +264,9 @@ section.vg-section{
 .tab-controls .ti{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;font-size:14px;line-height:1}
 .tab-menu summary::-webkit-details-marker{display:none}
 .tab-menu-panel{position:absolute;right:8px;top:100%;z-index:30;width:300px;max-width:calc(100vw - 32px);padding:8px;background:var(--surf-1);border:1px solid var(--line2);border-radius:6px;box-shadow:0 8px 24px var(--bg0)}
+.tab-menu-scope{display:flex;gap:4px;margin-bottom:6px}
+.tab-menu-scope button{flex:1;text-align:center;padding:5px 8px;font-size:12px;border:1px solid var(--line);border-radius:4px;background:var(--surf-1);color:var(--fg3)}
+.tab-menu-scope button.on{border-color:var(--acc);background:var(--surf-2);color:var(--acc);font-weight:600}
 .tab-menu-panel input{box-sizing:border-box;width:100%;padding:8px;color:var(--fg);background:var(--surf-2);border:1px solid var(--line2);border-radius:4px}
 .tab-menu-items{max-height:280px;overflow-y:auto;margin:6px 0}
 .tab-menu-panel button{display:block;width:100%;text-align:left;padding:8px;border:0;border-radius:4px;background:var(--surf-1);color:var(--fg2);cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

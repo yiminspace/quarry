@@ -226,3 +226,33 @@ describe("assistant SQL revision guards", () => {
     expect(useTabsStore.getState().tabs[0]).toMatchObject({ sql: "select :id", sqlRevision: 0 });
   });
 });
+
+describe("LRU tab result persistence cap", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("persists at most 15 most recently visited tab results alongside the active tab", () => {
+    const tabs = Array.from({ length: 20 }, (_, i) =>
+      tab({ id: `t${i + 1}`, db: "shop", env: "dev", sql: `select ${i + 1}`, visited: (i + 1) * 100 }),
+    );
+    const results: Record<string, TabResultSnapshot> = {};
+    for (const tb of tabs) {
+      results[tb.id] = snapshot(128, `ok-${tb.id}`);
+    }
+    useTabsStore.setState({ tabs, activeId: "t1", results });
+    useTabsStore.getState().setTabResult("t1", results.t1);
+    const persisted = JSON.parse(localStorage.getItem("qy_tabres") ?? "[]") as unknown[];
+    expect(persisted).toHaveLength(20);
+    const nonNull = persisted.filter((entry) => entry !== null);
+    expect(nonNull).toHaveLength(15);
+    // Active tab (t1) and the 14 most recently visited tabs (t7..t20) are kept; oldest (t2..t6) evicted.
+    expect(persisted[0]).not.toBeNull();
+    for (let i = 1; i <= 5; i += 1) {
+      expect(persisted[i]).toBeNull();
+    }
+    for (let i = 6; i < 20; i += 1) {
+      expect(persisted[i]).not.toBeNull();
+    }
+  });
+});

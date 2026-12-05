@@ -30,10 +30,13 @@ use std::{
     about = "Quarry database workbench and reusable Rust execution services"
 )]
 struct Cli {
+    /// Workspace directory (repeatable; defaults to workspaces registered in config.toml).
     #[arg(long, global = true)]
     workspace: Vec<PathBuf>,
+    /// Path to Quarry config.toml (defaults to ~/.config/quarry/config.toml).
     #[arg(long, global = true, env = "QUARRY_CONFIG")]
     config: Option<PathBuf>,
+    /// Sync skill/queries/<workspace>/ symlinks inside the given skill directory.
     #[arg(long, global = true)]
     skill_dir: Option<PathBuf>,
     #[command(subcommand)]
@@ -41,67 +44,108 @@ struct Cli {
 }
 #[derive(Args)]
 struct QueryOptions {
+    /// Environment label (e.g. dev, prod, local, jp). Also accepts `db@env` in `<DB>`.
     #[arg(long)]
     env: Option<String>,
+    /// Force local or cloud execution route when both exist.
     #[arg(long)]
     source: Option<Source>,
+    /// Allow write statements (INSERT/UPDATE/DELETE/DDL).
     #[arg(long)]
     write: bool,
+    /// Confirm non-interactive production writes without prompting.
     #[arg(long)]
     yes: bool,
+    /// Maximum rows returned per execution.
     #[arg(long, default_value_t = 500)]
     max_rows: usize,
+    /// Row offset for pagination.
     #[arg(long, default_value_t = 0)]
     offset: usize,
+    /// Query timeout in seconds.
     #[arg(long,value_parser=clap::value_parser!(u64).range(1..))]
     timeout: Option<u64>,
+    /// Output format for query results.
     #[arg(long, default_value = "json", value_parser=["json","ndjson","csv","table"])]
     format: String,
+    /// Named query parameter as key=value (repeatable).
     #[arg(long = "param")]
     parameters: Vec<String>,
+    /// Bypass configured HTTP/SOCKS proxy for this query.
     #[arg(long)]
     no_proxy: bool,
 }
 #[derive(Subcommand)]
 enum Command {
+    /// Execute ad-hoc SQL, Redis, or Neptune openCypher against a database target.
+    #[command(
+        after_help = "Examples:\n  qy exec west2_matrix_runtime --sql \"SELECT now()\" --max-rows 10\n  qy exec matrix_runtime@dev --sql \"SELECT count(*) FROM flow_state_snapshot\"\n  qy exec auth_db --env prod --source local --file query.sql --format table"
+    )]
     Exec {
+        /// Database key, db name, `db@env` shorthand, or exact resource ID (positional, not --db).
         db: String,
+        /// Inline SQL / Redis / openCypher statement to execute.
         #[arg(long)]
         sql: Option<String>,
+        /// Read query text from a file path (or '-' for stdin).
         #[arg(long)]
         file: Option<PathBuf>,
+        /// Positional key=value parameters bound to :'name' placeholders.
         params: Vec<String>,
         #[command(flatten)]
         options: QueryOptions,
     },
+    /// Run a saved named query with parameters.
+    #[command(
+        after_help = "Examples:\n  qy run session-snapshots session_id=01a1... limit=5 --format json\n  qy run matrix-runtime-session-finder user_id=6422 --source local --format table"
+    )]
     Run {
+        /// Saved query name (from `qy list`).
         name: String,
         /// Select a compatible execution target from `qy connections`.
         #[arg(long)]
         target: Option<String>,
+        /// Positional key=value parameters.
         params: Vec<String>,
+        /// Fail if referenced schema source files changed since saving.
         #[arg(long)]
         strict: bool,
+        /// Strip outer LIMIT from the saved query.
         #[arg(long)]
         full: bool,
+        /// Override outer LIMIT and max rows.
         #[arg(long)]
         limit: Option<usize>,
         #[command(flatten)]
         options: QueryOptions,
     },
+    /// List, filter, test, add, edit, or reconcile database connections.
+    #[command(
+        after_help = "Examples:\n  qy connections --format table\n  qy connections --format table --filter auth\n  qy connections --format table --verbose\n  qy connections test west2_matrix_runtime"
+    )]
     Connections {
         #[command(subcommand)]
         action: Option<ConnectionCommand>,
+        /// Output format (prefer `table` or `text` for quick human/agent inspection).
         #[arg(long, default_value = "json", value_parser=["json","text","table"])]
         format: String,
+        /// Filter connections by substring matching db, key, env, group, or engine.
+        #[arg(long)]
+        filter: Option<String>,
+        /// Include full opaque resource IDs in table/text output.
+        #[arg(long)]
+        verbose: bool,
     },
     /// Register installed database provider helpers for this Quarry configuration.
     Provider {
         #[command(subcommand)]
         action: ProviderCommand,
     },
+    /// Inspect columns, types, and primary keys of a table.
     Schema {
+        /// Database key, db name, `db@env`, or exact resource ID.
         db: String,
+        /// Table name (optionally schema-qualified).
         table: String,
         #[arg(long)]
         env: Option<String>,
@@ -110,6 +154,7 @@ enum Command {
         #[arg(long, default_value = "json", value_parser=["json","text","table"])]
         format: String,
     },
+    /// Alias for `schema`: inspect table columns and keys.
     #[command(name = "describe-table")]
     DescribeTable {
         db: String,
@@ -121,6 +166,7 @@ enum Command {
         #[arg(long, default_value="json", value_parser=["json","text","table"])]
         format: String,
     },
+    /// List tables (or Redis key prefixes) in a database.
     Tables {
         db: String,
         #[arg(long)]
@@ -130,6 +176,7 @@ enum Command {
         #[arg(long, default_value = "json", value_parser=["json","text","table"])]
         format: String,
     },
+    /// Check connectivity and latency for one or all connections.
     Ping {
         key: Option<String>,
         #[arg(long)]
@@ -143,19 +190,33 @@ enum Command {
         #[arg(long, default_value = "json", value_parser=["json","text","table"])]
         format: String,
     },
+    /// List and search saved queries across workspaces.
+    #[command(
+        after_help = "Examples:\n  qy list --format table\n  qy list --search snapshot --format table\n  qy list --db west2_matrix_runtime --show-sql --format text"
+    )]
     List {
+        /// Filter saved queries by target database name.
         #[arg(long)]
         db: Option<String>,
+        /// Filter saved queries by tag.
         #[arg(long)]
         tag: Option<String>,
+        /// Filter saved queries by case-insensitive keyword in name, desc, tags, db, params, or SQL.
+        #[arg(long)]
+        search: Option<String>,
+        /// Include SQL preview in table/text output.
+        #[arg(long)]
+        show_sql: bool,
         #[arg(long, default_value = "json", value_parser=["json","text","table"])]
         format: String,
     },
+    /// Show full metadata, parameters, and SQL of a saved query.
     Describe {
         name: String,
         #[arg(long, default_value = "json", value_parser=["json","text","table"])]
         format: String,
     },
+    /// Save a reusable named query with parameters and optional validation.
     Save {
         name: String,
         #[arg(long)]
@@ -177,42 +238,53 @@ enum Command {
         #[arg(long)]
         no_validate: bool,
     },
+    /// Validate that a saved query executes cleanly against its target database.
     Validate {
         name: String,
     },
+    /// Check whether source schema files referenced by a saved query changed.
     Fingerprint {
         name: String,
         #[arg(long, default_value = "json", value_parser=["json","text","table"])]
         format: String,
     },
+    /// Audit all saved queries for schema source drift.
     Audit {
         #[arg(long, default_value = "json", value_parser=["json","text","table"])]
         format: String,
     },
+    /// Delete a saved query file.
     Remove {
         name: String,
         #[arg(long)]
         yes: bool,
     },
+    /// Open a saved query in $EDITOR.
     Edit {
         name: String,
     },
+    /// Manage registered Quarry workspace directories.
     Workspace {
         #[command(subcommand)]
         action: Option<WorkspaceCommand>,
     },
+    /// Inspect or toggle HTTP/SOCKS proxy usage for SSH tunnels.
     Proxy {
         #[command(subcommand)]
         action: Option<ProxyCommand>,
     },
+    /// Start background SSH tunnel keepalive for configured workspaces.
     Up,
+    /// Stop background SSH tunnel keepalive.
     Down,
     /// Install the latest verified native release.
     Update,
+    /// Show background SSH tunnel keeper status.
     Status {
         #[arg(long, default_value = "json", value_parser=["json","text","table"])]
         format: String,
     },
+    /// Manage local Docker PostgreSQL / Redis / Neptune instances and cloud Local tunnels.
     Local {
         #[command(subcommand)]
         action: LocalCommand,
@@ -228,14 +300,17 @@ enum Command {
         #[command(subcommand)]
         action: Option<GuiCommand>,
     },
+    /// Start the Model Context Protocol (MCP) stdio server.
     Mcp {
         #[arg(long)]
         write: bool,
     },
+    /// Configure or inspect the built-in SQL assistant.
     Ai {
         #[command(subcommand)]
         action: AiCommand,
     },
+    /// Measure database round-trip and transfer throughput.
     Speedtest {
         db: String,
         #[arg(long)]
@@ -248,6 +323,11 @@ enum Command {
         timeout: Option<u64>,
         #[arg(long, default_value = "json", value_parser=["json","text","table"])]
         format: String,
+    },
+    /// Perform local storage maintenance such as pruning old backups.
+    Maintenance {
+        #[command(subcommand)]
+        action: MaintenanceCommand,
     },
     #[command(hide = true)]
     InternalKeeper {
@@ -270,18 +350,41 @@ enum GuiCommand {
     Stop,
 }
 #[derive(Subcommand)]
+enum MaintenanceCommand {
+    /// Remove backup snapshots under ~/.config/quarry/backups older than --days.
+    Prune {
+        /// Delete backup entries whose modification time is older than this many days.
+        #[arg(long, default_value_t = 30)]
+        days: u64,
+        /// Preview candidates and reclaimable bytes without deleting anything.
+        #[arg(long)]
+        dry_run: bool,
+    },
+}
+#[derive(Subcommand)]
 enum ConnectionCommand {
+    /// List configured local and cloud connections.
     List {
         #[arg(long, value_parser=["json","text","table"])]
         format: Option<String>,
+        /// Filter connections by substring matching db, key, env, group, or engine.
+        #[arg(long)]
+        filter: Option<String>,
+        /// Include full opaque resource IDs in table/text output.
+        #[arg(long)]
+        verbose: bool,
     },
+    /// Add a new connection to the active workspace.
     Add(ConnectionFields),
+    /// Update fields on an existing connection.
     Set(ConnectionFields),
+    /// Remove a connection from the active workspace.
     Remove {
         key: String,
         #[arg(long)]
         yes: bool,
     },
+    /// Test connectivity to a single connection.
     Test {
         key: String,
         #[arg(long)]
@@ -610,10 +713,19 @@ fn output(value: Value) -> Result<()> {
     Ok(())
 }
 fn metadata_output(value: Value, format: &str) -> Result<()> {
+    metadata_output_with_options(value, format, false, false)
+}
+fn metadata_output_with_options(
+    value: Value,
+    format: &str,
+    verbose: bool,
+    show_sql: bool,
+) -> Result<()> {
     match format {
         "json" => output(value),
         "text" | "table" => {
-            io::stdout().write_all(metadata_text(&value).as_bytes())?;
+            io::stdout()
+                .write_all(metadata_text_with_options(&value, verbose, show_sql).as_bytes())?;
             Ok(())
         }
         _ => Err(Failure::invalid("Unknown metadata output format")),
@@ -637,6 +749,9 @@ fn display_cell(value: &Value) -> String {
     }
 }
 fn text_table(rows: &[Value]) -> String {
+    text_table_with_options(rows, false)
+}
+fn text_table_with_options(rows: &[Value], show_sql: bool) -> String {
     if rows.is_empty() {
         return "No entries.\n".into();
     }
@@ -654,10 +769,15 @@ fn text_table(rows: &[Value]) -> String {
         for key in row.as_object().unwrap().keys() {
             // Query lists summarize identities; `describe --format text` prints
             // complete SQL and metadata below instead of putting SQL in one cell.
-            if saved_queries
-                && !["name", "db", "desc", "tags", "params", "workspace"].contains(&key.as_str())
-            {
-                continue;
+            if saved_queries {
+                let allowed = if show_sql {
+                    ["name", "db", "desc", "tags", "params", "sql", "workspace"].as_slice()
+                } else {
+                    ["name", "db", "desc", "tags", "params", "workspace"].as_slice()
+                };
+                if !allowed.contains(&key.as_str()) {
+                    continue;
+                }
             }
             if !headers.contains(key) {
                 headers.push(key.clone());
@@ -713,20 +833,30 @@ fn text_table(rows: &[Value]) -> String {
     out
 }
 fn metadata_text(value: &Value) -> String {
+    metadata_text_with_options(value, false, false)
+}
+fn metadata_text_with_options(value: &Value, verbose: bool, show_sql: bool) -> String {
     if let Some(groups) = value["groups"].as_array() {
         let mut out = String::new();
         for group in groups {
-            out.push_str(&format!(
-                "{} ({})\n",
-                group["group"].as_str().unwrap_or("Other"),
+            let group_name = group["group"].as_str().unwrap_or("Other");
+            let scope_label = if group["source"].as_str() == Some("cloud") {
+                match group["provider"].as_str() {
+                    Some(provider) if !provider.is_empty() => format!("cloud · {provider}"),
+                    _ => "cloud".into(),
+                }
+            } else {
                 display_cell(&group["ws"])
-            ));
+            };
+            out.push_str(&format!("{group_name} ({scope_label})\n"));
             let mut rows = Vec::new();
             for item in group["items"].as_array().into_iter().flatten() {
                 for env in item["envs"].as_array().into_iter().flatten() {
                     let mut row = json!({"database":item["db"],"environment":env["env"],"engine":env["engine"],"key":env["key"],"region":env["region"],"ssh":env["ssh"],"proxy":env["proxied"],"production":env["production"]});
                     if let Some(id) = env.get("resourceId") {
-                        row["id"] = id.clone();
+                        if verbose {
+                            row["id"] = id.clone();
+                        }
                         row["source"] = env["source"].clone();
                     }
                     if let Some(status) = env.get("status") {
@@ -749,12 +879,12 @@ fn metadata_text(value: &Value) -> String {
         let sql = object.remove("sql").unwrap_or_default();
         return format!(
             "{}\nSQL:\n{}\n",
-            metadata_text(&Value::Object(object)),
+            metadata_text_with_options(&Value::Object(object), verbose, show_sql),
             sql.as_str().unwrap_or("")
         );
     }
     if let Some(rows) = value["rows"].as_array() {
-        let mut text = text_table(rows);
+        let mut text = text_table_with_options(rows, show_sql);
         if value["primary_key"]
             .as_array()
             .is_some_and(|keys| !keys.is_empty())
@@ -774,7 +904,7 @@ fn metadata_text(value: &Value) -> String {
         return text;
     }
     match value {
-        Value::Array(rows) => text_table(rows),
+        Value::Array(rows) => text_table_with_options(rows, show_sql),
         Value::Object(fields) => {
             let mut out = String::new();
             for (key, value) in fields {
@@ -1059,7 +1189,12 @@ async fn run_with_prefix(
             )
             .await
         }
-        Command::Connections { action, format } => connections(&host, action, &format).await,
+        Command::Connections {
+            action,
+            format,
+            filter,
+            verbose,
+        } => connections(&host, action, &format, filter.as_deref(), verbose).await,
         Command::Schema {
             db,
             table,
@@ -1145,19 +1280,42 @@ async fn run_with_prefix(
                 Ok(())
             }
         }
-        Command::List { db, tag, format } => {
+        Command::List {
+            db,
+            tag,
+            search,
+            show_sql,
+            format,
+        } => {
             let inventory = QueryStore::new(host.catalog()?).scan()?;
             warn_query_issues(&inventory);
-            metadata_output(
+            let needle = search.as_deref().map(str::to_ascii_lowercase);
+            metadata_output_with_options(
                 json!(
                     inventory
                         .queries
                         .into_iter()
-                        .filter(|q| db.as_ref().is_none_or(|db| &q.db == db)
-                            && tag.as_ref().is_none_or(|tag| q.tags.contains(tag)))
+                        .filter(|q| {
+                            db.as_ref().is_none_or(|db| &q.db == db)
+                                && tag.as_ref().is_none_or(|tag| q.tags.contains(tag))
+                                && needle.as_ref().is_none_or(|needle| {
+                                    q.name.to_ascii_lowercase().contains(needle)
+                                        || q.desc.to_ascii_lowercase().contains(needle)
+                                        || q.db.to_ascii_lowercase().contains(needle)
+                                        || q.sql.to_ascii_lowercase().contains(needle)
+                                        || q.tags
+                                            .iter()
+                                            .any(|t| t.to_ascii_lowercase().contains(needle))
+                                        || q.params
+                                            .iter()
+                                            .any(|p| p.name.to_ascii_lowercase().contains(needle))
+                                })
+                        })
                         .collect::<Vec<_>>()
                 ),
                 &format,
+                false,
+                show_sql,
             )
         }
         Command::Describe { name, format } => metadata_output(
@@ -1424,6 +1582,11 @@ async fn run_with_prefix(
             }
             metadata_output(json!({"db":db,"samples":values}), &format)
         }
+        Command::Maintenance { action } => match action {
+            MaintenanceCommand::Prune { days, dry_run } => {
+                output(prune_backups(&host.config_path, days, dry_run)?)
+            }
+        },
         Command::Update | Command::InternalKeeper { .. } | Command::InternalNeptune { .. } => {
             unreachable!()
         }
@@ -1655,18 +1818,165 @@ fn format_rows(rows: &[Value], names: &[String], truncated: bool, format: &str) 
     }
     Ok(())
 }
-async fn connections(host: &Host, action: Option<ConnectionCommand>, format: &str) -> Result<()> {
+fn filter_connections_document(document: &mut Value, keyword: &str) {
+    let needle = keyword.to_ascii_lowercase();
+    let matches_str = |v: Option<&str>| {
+        v.is_some_and(|s| s.to_ascii_lowercase().contains(&needle))
+    };
+    if let Some(groups) = document["groups"].as_array_mut() {
+        for group in groups.iter_mut() {
+            let group_matches = matches_str(group["group"].as_str())
+                || matches_str(group["ws"].as_str());
+            if let Some(items) = group["items"].as_array_mut() {
+                for item in items.iter_mut() {
+                    let item_matches = group_matches
+                        || matches_str(item["db"].as_str())
+                        || matches_str(item["engine"].as_str());
+                    if let Some(envs) = item["envs"].as_array_mut() {
+                        envs.retain(|env| {
+                            item_matches
+                                || matches_str(env["key"].as_str())
+                                || matches_str(env["env"].as_str())
+                                || matches_str(env["engine"].as_str())
+                                || matches_str(env["source"].as_str())
+                                || matches_str(env["resourceId"].as_str())
+                        });
+                    }
+                }
+                items.retain(|item| {
+                    item["envs"]
+                        .as_array()
+                        .is_some_and(|envs| !envs.is_empty())
+                });
+            }
+        }
+        groups.retain(|group| {
+            group["items"]
+                .as_array()
+                .is_some_and(|items| !items.is_empty())
+        });
+    }
+    if let Some(resources) = document["resources"].as_array_mut() {
+        resources.retain(|res| {
+            matches_str(res["db"].as_str())
+                || matches_str(res["key"].as_str())
+                || matches_str(res["env"].as_str())
+                || matches_str(res["engine"].as_str())
+                || matches_str(res["source"].as_str())
+                || matches_str(res["group"].as_str())
+                || matches_str(res["project"].as_str())
+                || matches_str(res["id"].as_str())
+        });
+    }
+}
+
+fn dir_size(path: &Path) -> u64 {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return 0;
+    };
+    if meta.file_type().is_symlink() || meta.is_file() {
+        return meta.len();
+    }
+    if meta.is_dir() {
+        return std::fs::read_dir(path)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| dir_size(&entry.path()))
+            .sum();
+    }
+    0
+}
+
+fn prune_backups(config_path: &Path, days: u64, dry_run: bool) -> Result<Value> {
+    let backups_dir = config_path
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join("backups");
+    if !backups_dir.exists() {
+        return Ok(json!({
+            "backups_dir": backups_dir,
+            "days": days,
+            "dry_run": dry_run,
+            "pruned": [],
+            "kept": [],
+            "reclaimed_bytes": 0
+        }));
+    }
+    let now = std::time::SystemTime::now();
+    let max_age = std::time::Duration::from_secs(days.saturating_mul(86_400));
+    let mut pruned = Vec::new();
+    let mut kept = Vec::new();
+    let mut reclaimed_bytes = 0u64;
+    for entry in std::fs::read_dir(&backups_dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        let meta = std::fs::symlink_metadata(&path)?;
+        let modified = meta.modified().unwrap_or(now);
+        let age = now.duration_since(modified).unwrap_or_default();
+        let size = dir_size(&path);
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if age >= max_age {
+            if !dry_run {
+                if meta.is_dir() {
+                    std::fs::remove_dir_all(&path)?;
+                } else {
+                    std::fs::remove_file(&path)?;
+                }
+            }
+            reclaimed_bytes = reclaimed_bytes.saturating_add(size);
+            pruned.push(json!({
+                "name": name,
+                "path": path,
+                "bytes": size,
+                "age_days": age.as_secs() / 86_400
+            }));
+        } else {
+            kept.push(json!({
+                "name": name,
+                "bytes": size,
+                "age_days": age.as_secs() / 86_400
+            }));
+        }
+    }
+    Ok(json!({
+        "backups_dir": backups_dir,
+        "days": days,
+        "dry_run": dry_run,
+        "pruned": pruned,
+        "kept": kept,
+        "reclaimed_bytes": reclaimed_bytes
+    }))
+}
+
+async fn connections(
+    host: &Host,
+    action: Option<ConnectionCommand>,
+    format: &str,
+    filter: Option<&str>,
+    verbose: bool,
+) -> Result<()> {
     match action {
         None | Some(ConnectionCommand::List { .. }) => {
-            let format = match &action {
+            let (format, filter, verbose) = match &action {
                 Some(ConnectionCommand::List {
-                    format: Some(inner),
-                }) => inner,
-                _ => format,
+                    format: inner_format,
+                    filter: inner_filter,
+                    verbose: inner_verbose,
+                }) => (
+                    inner_format.as_deref().unwrap_or(format),
+                    inner_filter.as_deref().or(filter),
+                    *inner_verbose || verbose,
+                ),
+                _ => (format, filter, verbose),
             };
             let federation = cli_federation(host, None)?;
             let catalog = Catalog::new(host, federation.as_ref()).await?;
-            metadata_output(catalog.connections_json(host).await?, format)
+            let mut document = catalog.connections_json(host).await?;
+            if let Some(keyword) = filter.map(str::trim).filter(|s| !s.is_empty()) {
+                filter_connections_document(&mut document, keyword);
+            }
+            metadata_output_with_options(document, format, verbose, false)
         }
         Some(ConnectionCommand::Test { key, env, source }) => {
             let federation = target_federation(host, source, Some(&key))?;

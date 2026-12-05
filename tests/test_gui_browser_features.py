@@ -8497,3 +8497,74 @@ def test_platform_cli_session_opens_one_database_and_expires(page_sqlite):
     assert not page.evaluate("location.hash")
     page.get_by_text("Open the database again with bcli.", exact=True).wait_for()
     assert page.locator("#sql").count() == 0
+
+
+def test_copy_cli_exec_command_copies_quoted_command(page_clip):
+    page = page_clip
+    _select_testpg(page)
+    sql = "select 'it''s ok' as note from customers limit 5"
+    _set_sql(page, sql)
+    page.locator("#copyCliBtn").click()
+    page.wait_for_selector("#toast", state="visible")
+    copied = page.evaluate("navigator.clipboard.readText()")
+    assert copied.startswith("qy ")
+    assert "exec 'testpg'" in copied
+    assert "--env 'test'" in copied
+    assert "--sql " in copied
+
+
+def test_cmd_k_tab_search_switches_across_databases(page):
+    _select_testpg(page)
+    page.evaluate(
+        """() => {
+            const now = Date.now();
+            localStorage.setItem("qy_tabs", JSON.stringify([
+              { id: "t1", db: "testpg", env: "test", sql: "select 'from_group_a' as marker", visited: now },
+              { id: "t2", db: "other_db", env: "dev", sql: "select 'from_group_b' as marker", visited: now - 1000 }
+            ]));
+            localStorage.setItem("qy_ati", "0");
+            localStorage.removeItem("qy_tabres");
+        }"""
+    )
+    page.reload()
+    page.wait_for_selector("#tabs .tab")
+    assert page.locator("#tabs .tab").count() == 1
+
+    # Open tab search with Cmd/Ctrl+K and switch to All DBs scope to find the other group's tab.
+    page.keyboard.press("Control+k")
+    menu = page.locator("details.tab-menu")
+    assert menu.evaluate("el => el.open") is True
+    page.locator("#tabScopeAll").click()
+    menu.locator("input").fill("from_group_b")
+    menu.locator(".tab-menu-items button").first.click()
+    page.wait_for_timeout(150)
+    assert "from_group_b" in page.locator("#sql").input_value()
+
+
+def test_close_stale_tabs_preserves_sql_in_history(page):
+    _select_testpg(page)
+    old_ts = 1_000_000  # well over 7 days ago
+    page.evaluate(
+        """([oldTs]) => {
+            const now = Date.now();
+            localStorage.setItem("qy_tabs", JSON.stringify([
+              { id: "t1", db: "testpg", env: "test", sql: "select 'active_tab'", visited: now },
+              { id: "t2", db: "testpg", env: "test", sql: "select 'stale_tab_sql'", visited: oldTs }
+            ]));
+            localStorage.setItem("qy_ati", "0");
+            localStorage.removeItem("qy_tabres");
+        }""",
+        [old_ts],
+    )
+    page.reload()
+    page.wait_for_selector("#tabs .tab")
+    assert page.locator("#tabs .tab").count() == 2
+
+    page.locator("#tabList").click()
+    page.locator("#closeStaleTabs").click()
+    page.wait_for_timeout(150)
+    assert page.locator("#tabs .tab").count() == 1
+    assert "active_tab" in page.locator("#sql").input_value()
+    # UX invariant: closing stale tab preserves its SQL in history.
+    hist = page.evaluate("localStorage.getItem('qy_hist') || ''")
+    assert "stale_tab_sql" in hist

@@ -27,7 +27,7 @@ import { traceImagePreview } from "./imageDiagnostics";
 import { CellModal, ExplainModal, HistoryModal, ParamModal, RowDetailModal } from "./Modals";
 import { anyModalOpen } from "./modalStack";
 import { NATIVE_MODE, restoreNativeScope } from "./nativeRecords";
-import { decodeFocus, decodeQueryLink, encodeFocusSearch, encodeQueryLink, focusTitle, type QueryLinkPayload } from "./queryLink";
+import { decodeFocus, decodeQueryLink, encodeFocusSearch, encodeQueryLink, focusTitle, formatCliExecCommand, type QueryLinkPayload } from "./queryLink";
 import { focusRestorePlan, previewSql, tableClickPlan } from "./tablePreview";
 import Sidebar, { type PanelData } from "./Sidebar";
 import { groupKey, groupsWithQueries } from "./sidebarLayout";
@@ -1373,6 +1373,21 @@ export default function ResultWorkbench() {
     copy(link);
   };
 
+  const copyCliCommand = (): void => {
+    if (!activeTab?.db) {
+      toast(t("pick_conn"), false);
+      return;
+    }
+    const cmd = formatCliExecCommand({
+      db: activeTab.db,
+      env: activeTab.env ?? null,
+      workspace: activeTab.workspace,
+      targetId: activeTab.targetId,
+      sql: sqlRef.current,
+    });
+    copy(cmd);
+  };
+
   const recallHistory = (entrySql: string): void => {
     const cur = useConnStore.getState().current;
     keepDraft(sqlRef.current, entrySql, cur?.db ?? null, cur?.env ?? null);
@@ -1583,6 +1598,9 @@ export default function ResultWorkbench() {
             <button className="vg-btn btn" id="histBtn" title={t("hist")} onClick={openHistory}>
               <i className="ti ti-history" /> <span id="histLbl">{t("hist")}</span>
             </button>
+            {!CLI_SESSION_MODE && <button className="vg-btn btn" id="copyCliBtn" title={t("copy_cli_command")} aria-label={t("copy_cli_command")} onClick={copyCliCommand}>
+              <i className="ti ti-terminal-2" aria-hidden="true" />
+            </button>}
             {!CLI_SESSION_MODE && <button className="vg-btn btn" id="linkBtn" title={t("copy_query_link")} aria-label={t("copy_query_link")} onClick={copyQueryLink}>
               <i className="ti ti-link" aria-hidden="true" />
             </button>}

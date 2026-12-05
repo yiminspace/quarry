@@ -63,11 +63,6 @@ impl NativeHistory {
         )
     }
 
-    fn entries(&self) -> Result<Value> {
-        self.store
-            .get(&self.origin, &self.owner, "query-history", "entries")
-    }
-
     pub async fn workbench(&self, update: Option<Value>) -> Result<Value> {
         let history = self.clone();
         tokio::task::spawn_blocking(move || match update {
@@ -142,10 +137,11 @@ impl NativeHistory {
     pub async fn read_entries(&self) -> Result<Vec<Value>> {
         let history = self.clone();
         tokio::task::spawn_blocking(move || {
-            Ok(history.entries()?["value"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default())
+            history.store.list_query_history(
+                &history.origin,
+                &history.owner,
+                PersonalStore::MAX_QUERY_HISTORY_ENTRIES,
+            )
         })
         .await
         .map_err(|_| storage_unavailable())?
@@ -153,9 +149,17 @@ impl NativeHistory {
 
     pub async fn append_entry(&self, entry: Value) -> Result<()> {
         let history = self.clone();
-        tokio::task::spawn_blocking(move || history.append(entry))
-            .await
-            .map_err(|_| storage_unavailable())?
+        tokio::task::spawn_blocking(move || {
+            history.store.append_query_history(
+                &history.origin,
+                &history.owner,
+                entry,
+                PersonalStore::MAX_QUERY_HISTORY_ENTRIES,
+                PersonalStore::PER_TARGET_HISTORY_FLOOR,
+            )
+        })
+        .await
+        .map_err(|_| storage_unavailable())?
     }
 
     pub(super) async fn record(
@@ -173,51 +177,6 @@ impl NativeHistory {
         if self.append_entry(entry).await.is_err() {
             eprintln!("Query completed, but local Quarry history could not be saved");
         }
-    }
-
-    fn append(&self, entry: Value) -> Result<()> {
-        for _ in 0..3 {
-            let document = self.entries()?;
-            let mut entries = document["value"].as_array().cloned().unwrap_or_default();
-            if entries.iter().any(|old| old["id"] == entry["id"]) {
-                return Ok(());
-            }
-            entries.insert(0, entry.clone());
-            entries.truncate(1000);
-            // Keep older CLI results when they fit, then trim the oldest history.
-            let mut result_budget = 1536 * 1024;
-            for entry in &mut entries {
-                let Some(result) = entry.get_mut("result") else {
-                    continue;
-                };
-                let size = result.to_string().len();
-                if size > result_budget {
-                    *result = Value::Null;
-                } else {
-                    result_budget -= size;
-                }
-            }
-            let mut size: usize = entries
-                .iter()
-                .map(|entry| entry.to_string().len() + 1)
-                .sum();
-            while size > 3 * 1024 * 1024 && entries.len() > 1 {
-                size -= entries.pop().expect("oldest query").to_string().len() + 1;
-            }
-            match self.store.put(
-                &self.origin,
-                &self.owner,
-                "query-history",
-                "entries",
-                json!(entries),
-                document["revision"].as_u64().unwrap_or_default(),
-            ) {
-                Ok(_) => return Ok(()),
-                Err(error) if error.status == 409 => continue,
-                Err(error) => return Err(error),
-            }
-        }
-        Err(storage_unavailable())
     }
 }
 
