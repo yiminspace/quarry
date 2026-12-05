@@ -477,12 +477,13 @@ impl Catalog {
 
             let mut candidates = match_candidates(selector.target, selector.env);
             // Support GUI-style `db@env` shorthand when `--env` was not explicitly passed.
-            if candidates.is_empty() && selector.env.is_none() {
-                if let Some((name_part, env_part)) = selector.target.rsplit_once('@') {
-                    if !name_part.is_empty() && !env_part.is_empty() {
-                        candidates = match_candidates(name_part, Some(env_part));
-                    }
-                }
+            if candidates.is_empty()
+                && selector.env.is_none()
+                && let Some((name_part, env_part)) = selector.target.rsplit_once('@')
+                && !name_part.is_empty()
+                && !env_part.is_empty()
+            {
+                candidates = match_candidates(name_part, Some(env_part));
             }
 
             match candidates.as_slice() {

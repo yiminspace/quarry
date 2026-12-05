@@ -239,9 +239,7 @@ enum Command {
         no_validate: bool,
     },
     /// Validate that a saved query executes cleanly against its target database.
-    Validate {
-        name: String,
-    },
+    Validate { name: String },
     /// Check whether source schema files referenced by a saved query changed.
     Fingerprint {
         name: String,
@@ -260,9 +258,7 @@ enum Command {
         yes: bool,
     },
     /// Open a saved query in $EDITOR.
-    Edit {
-        name: String,
-    },
+    Edit { name: String },
     /// Manage registered Quarry workspace directories.
     Workspace {
         #[command(subcommand)]
@@ -412,9 +408,7 @@ enum ConnectionCommand {
         yes: bool,
     },
     /// Remove an explicit association without removing either resource.
-    Unlink {
-        cloud: String,
-    },
+    Unlink { cloud: String },
 }
 #[derive(Args)]
 struct ConnectionFields {
@@ -1664,14 +1658,13 @@ async fn select_target(
         if let Ok(record) = host.resolve(db, env, None) {
             return Ok(Target::local(record));
         }
-        if env.is_none() {
-            if let Some((name_part, env_part)) = db.rsplit_once('@') {
-                if !name_part.is_empty() && !env_part.is_empty() {
-                    if let Ok(record) = host.resolve(name_part, Some(env_part), None) {
-                        return Ok(Target::local(record));
-                    }
-                }
-            }
+        if env.is_none()
+            && let Some((name_part, env_part)) = db.rsplit_once('@')
+            && !name_part.is_empty()
+            && !env_part.is_empty()
+            && let Ok(record) = host.resolve(name_part, Some(env_part), None)
+        {
+            return Ok(Target::local(record));
         }
     }
     let catalog = match federation {
@@ -1831,13 +1824,11 @@ fn format_rows(rows: &[Value], names: &[String], truncated: bool, format: &str) 
 }
 fn filter_connections_document(document: &mut Value, keyword: &str) {
     let needle = keyword.to_ascii_lowercase();
-    let matches_str = |v: Option<&str>| {
-        v.is_some_and(|s| s.to_ascii_lowercase().contains(&needle))
-    };
+    let matches_str = |v: Option<&str>| v.is_some_and(|s| s.to_ascii_lowercase().contains(&needle));
     if let Some(groups) = document["groups"].as_array_mut() {
         for group in groups.iter_mut() {
-            let group_matches = matches_str(group["group"].as_str())
-                || matches_str(group["ws"].as_str());
+            let group_matches =
+                matches_str(group["group"].as_str()) || matches_str(group["ws"].as_str());
             if let Some(items) = group["items"].as_array_mut() {
                 for item in items.iter_mut() {
                     let item_matches = group_matches
@@ -1854,11 +1845,7 @@ fn filter_connections_document(document: &mut Value, keyword: &str) {
                         });
                     }
                 }
-                items.retain(|item| {
-                    item["envs"]
-                        .as_array()
-                        .is_some_and(|envs| !envs.is_empty())
-                });
+                items.retain(|item| item["envs"].as_array().is_some_and(|envs| !envs.is_empty()));
             }
         }
         groups.retain(|group| {

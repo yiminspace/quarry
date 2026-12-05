@@ -199,7 +199,12 @@ impl PersonalStore {
         Ok(())
     }
 
-    pub fn list_query_history(&self, origin: &str, owner: &str, limit: usize) -> Result<Vec<Value>> {
+    pub fn list_query_history(
+        &self,
+        origin: &str,
+        owner: &str,
+        limit: usize,
+    ) -> Result<Vec<Value>> {
         let mut c = self.open()?;
         let tx = c
             .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -211,7 +216,9 @@ impl PersonalStore {
             )
             .map_err(store_error)?;
         let rows = stmt
-            .query_map(params![origin, owner, limit as i64], |r| r.get::<_, String>(0))
+            .query_map(params![origin, owner, limit as i64], |r| {
+                r.get::<_, String>(0)
+            })
             .map_err(store_error)?;
         let mut entries = Vec::new();
         for row in rows {
@@ -234,13 +241,17 @@ impl PersonalStore {
         per_target_floor: usize,
     ) -> Result<()> {
         let mut entry = entry;
-        let Some(id) = entry["id"].as_str().filter(|s| !s.is_empty()).map(String::from) else {
+        let Some(id) = entry["id"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+        else {
             return Err(failure(400, "invalid", "History entry id required"));
         };
-        if let Some(result) = entry.get_mut("result") {
-            if result.to_string().len() > Self::MAX_SINGLE_HISTORY_RESULT_BYTES {
-                *result = Value::Null;
-            }
+        if let Some(result) = entry.get_mut("result")
+            && result.to_string().len() > Self::MAX_SINGLE_HISTORY_RESULT_BYTES
+        {
+            *result = Value::Null;
         }
         let target_key = history_target_key(&entry);
         let resource_id = entry["resourceId"].as_str().map(String::from);
@@ -314,7 +325,11 @@ impl PersonalStore {
 
 fn history_target_key(entry: &Value) -> String {
     if let Some(target) = entry.get("target") {
-        if let Some(db) = target.get("db").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        if let Some(db) = target
+            .get("db")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
             return db.to_owned();
         }
         if let Some(s) = target.as_str().filter(|s| !s.is_empty()) {
