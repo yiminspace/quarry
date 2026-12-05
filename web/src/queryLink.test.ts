@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeFocus, decodeQueryLink, encodeFocusSearch, encodeQueryLink, focusTitle } from "./queryLink";
+import { decodeFocus, decodeQueryLink, encodeFocusSearch, encodeQueryLink, focusTitle, formatCliExecCommand } from "./queryLink";
 
 describe("query link codec", () => {
   it("round-trips Chinese, newlines, quotes and symbols", () => {
@@ -56,5 +56,37 @@ describe("query link path", () => {
     }));
     expect(url.pathname).toBe("/quarry/");
     expect(url.searchParams.get("db")).toBe("planning");
+  });
+});
+
+describe("formatCliExecCommand", () => {
+  it("formats local target with workspace, env, and safely quoted SQL", () => {
+    expect(formatCliExecCommand({
+      db: "matrix_runtime",
+      env: "dev",
+      workspace: "/Users/me/.config/quarry/brain",
+      sql: "SELECT 'it''s ok' FROM sessions\nLIMIT 5",
+    })).toBe(
+      "qy --workspace '/Users/me/.config/quarry/brain' exec 'matrix_runtime' --env 'dev' --sql 'SELECT '\\''it'\\'''\\''s ok'\\'' FROM sessions\nLIMIT 5'",
+    );
+  });
+
+  it("uses exact cloud resource ID when targeting a cloud route", () => {
+    expect(formatCliExecCommand({
+      db: "auth_db",
+      env: "cloud:f:abc123",
+      targetId: "f:abc123",
+      sql: "SELECT 1",
+    })).toBe("qy exec 'f:abc123' --sql 'SELECT 1'");
+  });
+
+  it("uses exact local target ID instead of synthetic GUI disambiguation aliases", () => {
+    const localId = "local:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef:auth_db";
+    expect(formatCliExecCommand({
+      db: "local-db:0123456789abcdef:auth_db",
+      env: `local-target:${localId}`,
+      targetId: localId,
+      sql: "SELECT 1",
+    })).toBe(`qy exec '${localId}' --sql 'SELECT 1'`);
   });
 });

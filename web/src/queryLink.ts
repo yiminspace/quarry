@@ -66,3 +66,44 @@ export function focusTitle(payload: FocusPayload): string {
   const conn = payload.env ? `${payload.db}@${payload.env}` : payload.db;
   return payload.table ? `${conn} · ${payload.table}` : conn;
 }
+
+export type CliExecCommandPayload = {
+  db: string;
+  env: string | null;
+  sql: string;
+  workspace?: string | null;
+  targetId?: string;
+};
+
+function shellSingleQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`;
+}
+
+/** Build a ready-to-run `qy exec` shell command for the active tab. */
+export function formatCliExecCommand(payload: CliExecCommandPayload): string {
+  const parts: string[] = ["qy"];
+  if (payload.workspace && payload.workspace.trim()) {
+    parts.push("--workspace", shellSingleQuote(payload.workspace.trim()));
+  }
+  parts.push("exec");
+  const isCloudTarget = payload.targetId?.startsWith("f:") || payload.env?.startsWith("cloud:");
+  const isSyntheticLocal = payload.db.startsWith("local-db:") || payload.env?.startsWith("local-target:");
+  const exactLocalId = payload.targetId?.startsWith("local:")
+    ? payload.targetId
+    : payload.env?.startsWith("local-target:")
+      ? payload.env.slice("local-target:".length)
+      : undefined;
+  if (isCloudTarget && payload.targetId) {
+    parts.push(shellSingleQuote(payload.targetId));
+  } else if (isSyntheticLocal && exactLocalId) {
+    parts.push(shellSingleQuote(exactLocalId));
+  } else {
+    parts.push(shellSingleQuote(payload.db));
+    if (payload.env && !payload.env.startsWith("cloud:") && !payload.env.startsWith("remote:") && !payload.env.startsWith("local-target:")) {
+      parts.push("--env", shellSingleQuote(payload.env));
+    }
+  }
+  const sql = payload.sql.trim() || "SELECT 1";
+  parts.push("--sql", shellSingleQuote(sql));
+  return parts.join(" ");
+}

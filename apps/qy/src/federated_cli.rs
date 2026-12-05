@@ -443,29 +443,60 @@ impl Catalog {
         }
         // Opaque exact IDs must never fall back to a weak match if they go stale.
         if !is_local_id(selector.target) && !is_cloud_id(selector.target) {
-            let candidates: Vec<_> = self
-                .resources
-                .iter()
-                .filter(in_scope)
-                .filter(|target| {
-                    let key = match target {
-                        Target::Local { record, .. } => &record.key,
-                        Target::Cloud(resource) => &resource.upstream_id,
-                    };
-                    key == selector.target || target.db() == selector.target
-                })
-                .collect();
+            let match_candidates = |target_name: &str, env_filter: Option<&str>| -> Vec<&Target> {
+                self.resources
+                    .iter()
+                    .filter(|target| {
+                        if selector
+                            .source
+                            .is_some_and(|source| target.source() != source)
+                        {
+                            return false;
+                        }
+                        match target {
+                            Target::Local { record, .. } => {
+                                workspace
+                                    .as_ref()
+                                    .is_none_or(|path| path == &record.workspace)
+                                    && env_filter.is_none_or(|env| env == record.env)
+                            }
+                            Target::Cloud(_) => {
+                                env_filter.is_none_or(|env| target.env() == Some(env))
+                            }
+                        }
+                    })
+                    .filter(|target| {
+                        let key = match target {
+                            Target::Local { record, .. } => &record.key,
+                            Target::Cloud(resource) => &resource.upstream_id,
+                        };
+                        key == target_name || target.db() == target_name
+                    })
+                    .collect()
+            };
+
+            let mut candidates = match_candidates(selector.target, selector.env);
+            // Support GUI-style `db@env` shorthand when `--env` was not explicitly passed.
+            if candidates.is_empty()
+                && selector.env.is_none()
+                && let Some((name_part, env_part)) = selector.target.rsplit_once('@')
+                && !name_part.is_empty()
+                && !env_part.is_empty()
+            {
+                candidates = match_candidates(name_part, Some(env_part));
+            }
+
             match candidates.as_slice() {
-                [only] if selector.source.is_none() && self.status == Some(Status::Unavailable) => {
-                    return Err(Failure {
-                        status: 503,
-                        code: "provider_unavailable".into(),
-                        message: format!(
-                            "Cloud discovery is unavailable. Use --source {} or exact resource ID {} to select this target",
-                            only.source().as_str(),
-                            only.id()
-                        ),
-                    });
+                [only]
+                    if matches!(only, Target::Local { .. })
+                        && selector.source.is_none()
+                        && self.status == Some(Status::Unavailable) =>
+                {
+                    eprintln!(
+                        "Warning: cloud discovery is unavailable; using unique local target {}",
+                        only.id()
+                    );
+                    return Ok(only);
                 }
                 [one] => return Ok(one),
                 [] => {}
@@ -494,7 +525,63 @@ impl Catalog {
         {
             Err(unavailable(selector.target, self.status))
         } else {
-            Err(not_found(selector.target))
+            Err(self.not_found_with_suggestions(selector))
+        }
+    }
+
+    fn not_found_with_suggestions(&self, selector: &Selector<'_>) -> Failure {
+        let needle = selector
+            .target
+            .rsplit_once('@')
+            .map(|(name, _)| name)
+            .unwrap_or(selector.target)
+            .to_ascii_lowercase();
+        let mut suggestions = Vec::new();
+        for target in &self.resources {
+            if selector
+                .source
+                .is_some_and(|source| target.source() != source)
+            {
+                continue;
+            }
+            let key = match target {
+                Target::Local { record, .. } => record.key.as_str(),
+                Target::Cloud(resource) => resource.upstream_id.as_str(),
+            };
+            let db = target.db();
+            let key_low = key.to_ascii_lowercase();
+            let db_low = db.to_ascii_lowercase();
+            if key_low == needle
+                || db_low == needle
+                || key_low.contains(&needle)
+                || db_low.contains(&needle)
+                || needle.contains(&key_low)
+                || needle.contains(&db_low)
+            {
+                let label = match target.env() {
+                    Some(env) => format!("{key} (--env {env}, {})", target.source().as_str()),
+                    None => format!("{key} ({})", target.source().as_str()),
+                };
+                if !suggestions.contains(&label) {
+                    suggestions.push(label);
+                }
+                if suggestions.len() >= 3 {
+                    break;
+                }
+            }
+        }
+        if suggestions.is_empty() {
+            not_found(selector.target)
+        } else {
+            Failure {
+                status: 404,
+                code: "not_found".into(),
+                message: format!(
+                    "Database target {} was not found. Did you mean: {}",
+                    selector.target,
+                    suggestions.join(", ")
+                ),
+            }
         }
     }
 
@@ -692,20 +779,36 @@ mod tests {
             env: None,
             workspace: None,
         };
-        assert_eq!(
-            catalog.select(&selector).err().unwrap().code,
-            "provider_unavailable"
-        );
+        // Unique local match degrades gracefully when cloud discovery is unavailable.
+        assert_eq!(catalog.select(&selector).unwrap().id(), local_id);
         selector.source = Some(Source::Local);
         assert_eq!(catalog.select(&selector).unwrap().id(), local_id);
+        // Shorthand `db@env` resolves to the matching target.
         selector.source = None;
+        selector.target = "notes@dev";
+        assert_eq!(catalog.select(&selector).unwrap().id(), local_id);
         selector.target = &local_id;
         assert_eq!(catalog.select(&selector).unwrap().id(), local_id);
+        // Explicit cloud IDs or --source cloud still fail with provider_unavailable.
         selector.target = &id;
         assert_eq!(
             catalog.select(&selector).err().unwrap().code,
             "provider_unavailable"
         );
+        selector.target = "notes";
+        selector.source = Some(Source::Cloud);
+        assert_eq!(
+            catalog.select(&selector).err().unwrap().code,
+            "provider_unavailable"
+        );
+        // Missing target includes close candidates as suggestions.
+        catalog.status = Some(Status::Connected);
+        selector.source = None;
+        selector.target = "notes@prod";
+        let missing = catalog.select(&selector).err().unwrap();
+        assert_eq!(missing.code, "not_found");
+        assert!(missing.message.contains("Did you mean:"));
+        assert!(missing.message.contains("notes"));
     }
 
     #[test]

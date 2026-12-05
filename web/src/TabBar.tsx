@@ -36,7 +36,18 @@ export default function TabBar({ onSwitch, onClose, isProduction = false, contex
   const stripRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDetailsElement>(null);
   const [search, setSearch] = useState("");
+  const [searchAllDbs, setSearchAllDbs] = useState(false);
   const [overflow, setOverflow] = useState({ left: false, right: false });
+  const STALE_TAB_MS = 7 * 24 * 60 * 60 * 1000;
+  const staleTabs = tabs.filter(
+    (tab) => tab.id !== activeId && typeof tab.lastActiveAt === "number" && tab.lastActiveAt > 0 && Date.now() - tab.lastActiveAt > STALE_TAB_MS,
+  );
+  const searchableTabs = searchAllDbs ? allTabs : tabs;
+  const filteredMenuTabs = searchableTabs.filter((tab) => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return `${tabTitle(tab)} ${tab.db ?? ""} ${tab.env ?? ""} ${tab.sql}`.toLowerCase().includes(q);
+  });
   useEffect(() => {
     const strip = stripRef.current;
     if (!strip) return;
@@ -70,7 +81,21 @@ export default function TabBar({ onSwitch, onClose, isProduction = false, contex
   }, [active?.sql, active?.title]);
   useEffect(() => {
     const dismiss = (event: PointerEvent | KeyboardEvent): void => {
-      if (event instanceof KeyboardEvent ? event.key === "Escape" : !menuRef.current?.contains(event.target as Node)) {
+      if (event instanceof KeyboardEvent) {
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k" && !event.shiftKey && !event.altKey) {
+          if (document.querySelector('[role="dialog"]')) return;
+          event.preventDefault();
+          if (menuRef.current) {
+            setSearch("");
+            menuRef.current.open = true;
+            requestAnimationFrame(() => menuRef.current?.querySelector("input")?.focus());
+          }
+          return;
+        }
+        if (event.key === "Escape" && menuRef.current) {
+          menuRef.current.open = false;
+        }
+      } else if (!menuRef.current?.contains(event.target as Node)) {
         if (menuRef.current) menuRef.current.open = false;
       }
     };
@@ -216,20 +241,32 @@ export default function TabBar({ onSwitch, onClose, isProduction = false, contex
       <details ref={menuRef} className="tab-menu" onToggle={(e) => { if (e.currentTarget.open) e.currentTarget.querySelector("input")?.focus(); }}>
         <summary id="tabList" onClick={() => { if (!menuRef.current?.open) setSearch(""); }} title={t("all_tabs")} aria-label={t("all_tabs")}><i className="ti ti-chevron-down" /><span>{tabs.length}</span></summary>
         <div className="tab-menu-panel">
-          <input aria-label={t("find_tab")} placeholder={t("find_tab")} value={search} onChange={(e) => setSearch(e.target.value)} />
+          <div className="tab-menu-scope" role="group" aria-label={t("all_tabs")}>
+            <button type="button" className={!searchAllDbs ? "on" : ""} onClick={() => setSearchAllDbs(false)}>
+              {t("tab_scope_current")} ({tabs.length})
+            </button>
+            <button type="button" id="tabScopeAll" className={searchAllDbs ? "on" : ""} onClick={() => setSearchAllDbs(true)}>
+              {t("tab_scope_all")} ({allTabs.length})
+            </button>
+          </div>
+          <input aria-label={t("find_tab")} placeholder={`${t("find_tab")} (⌘K)`} value={search} onChange={(e) => setSearch(e.target.value)} />
           <div className="tab-menu-items">
-            {tabs.filter((tab) => `${tabTitle(tab)} ${tab.sql}`.toLowerCase().includes(search.toLowerCase())).map((tab) => (
+            {filteredMenuTabs.map((tab) => (
               <button key={tab.id} className={tab.id === activeId ? "on" : ""} onClick={() => {
                 onSwitch(tab);
                 if (menuRef.current) menuRef.current.open = false;
-              }} title={tabTitle(tab)}>{tab.id === activeId ? "✓ " : ""}{tabTitle(tab)}</button>
+              }} title={tabTitle(tab)}>
+                {tab.id === activeId ? "✓ " : ""}{tabTitle(tab)}
+                {searchAllDbs && tab.db ? ` · ${tab.db}${tab.env ? `@${displayConnectionEnvironment(tab.db, tab.env)}` : ""}` : ""}
+              </button>
             ))}
-            {!tabs.some((tab) => `${tabTitle(tab)} ${tab.sql}`.toLowerCase().includes(search.toLowerCase())) && <div className="tab-menu-empty">{t("no_tabs_found")}</div>}
+            {filteredMenuTabs.length === 0 && <div className="tab-menu-empty">{t("no_tabs_found")}</div>}
           </div>
           <div className="tab-menu-actions">
             <button id="closeAllTabs" disabled={!tabs.length} onClick={() => closeMany(tabs)}>{t("close_all_tabs")}</button>
             <button id="closeOtherTabs" disabled={tabs.length < 2} onClick={() => closeMany(tabs.filter((tab) => tab.id !== activeId))}>{t("close_other_tabs")}</button>
             <button id="closeRightTabs" disabled={!tabs.length || tabs[tabs.length - 1]?.id === activeId} onClick={() => closeMany(tabs.slice(tabs.findIndex((tab) => tab.id === activeId) + 1))}>{t("close_right_tabs")}</button>
+            <button id="closeStaleTabs" disabled={!staleTabs.length} onClick={() => closeMany(staleTabs)}>{t("close_stale_tabs")} ({staleTabs.length})</button>
           </div>
         </div>
       </details>

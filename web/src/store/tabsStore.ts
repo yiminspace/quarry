@@ -20,6 +20,8 @@ export type Tab = {
   workspace?: string | null;
   targetId?: string;
   visited?: number;
+  /** Wall-clock epoch ms of last activation, used for inactivity pruning. */
+  lastActiveAt?: number;
   savedQueryId?: string;
   /** Independent from the tab lifetime; durable history lives on the backend. */
   conversationId?: string;
@@ -46,7 +48,8 @@ export function mostRecent(tabs: Tab[]): Tab | undefined {
 
 function visit(tabs: Tab[], id: TabId): Tab[] {
   const next = Math.max(0, ...tabs.map((tab) => tab.visited ?? 0)) + 1;
-  return tabs.map((tab) => tab.id === id ? { ...tab, visited: next } : tab);
+  const now = Date.now();
+  return tabs.map((tab) => tab.id === id ? { ...tab, visited: next, lastActiveAt: now } : tab);
 }
 
 /** Per-tab result snapshot, tagged with the connection that PRODUCED the
@@ -209,6 +212,7 @@ function readInitial(): { tabs: Tab[]; activeId: TabId; results: Record<TabId, T
     workspace: tb.workspace,
     targetId: typeof tb.targetId === "string" ? tb.targetId : undefined,
     visited: Number.isFinite(tb.visited) ? tb.visited : 0,
+    lastActiveAt: Number.isFinite(tb.lastActiveAt) ? tb.lastActiveAt : undefined,
     savedQueryId: typeof tb.savedQueryId === "string" ? tb.savedQueryId : undefined,
     conversationId: typeof tb.conversationId === "string" ? tb.conversationId : undefined,
     sqlRevision: Number.isSafeInteger(tb.sqlRevision) ? tb.sqlRevision : 0,
@@ -223,7 +227,7 @@ function persistTabs(tabs: Tab[], activeId: TabId): void {
   try {
     personalStorage.setItem(
       TABS_KEY,
-      JSON.stringify(tabs.map((tb) => ({ id: tb.id, sql: tb.sql, db: tb.db, env: tb.env, title: tb.title, workspace: tb.workspace, targetId: tb.targetId, visited: tb.visited, savedQueryId: tb.savedQueryId, conversationId: tb.conversationId, sqlRevision: tb.sqlRevision, refreshAfterHours: tb.refreshAfterHours }))),
+      JSON.stringify(tabs.map((tb) => ({ id: tb.id, sql: tb.sql, db: tb.db, env: tb.env, title: tb.title, workspace: tb.workspace, targetId: tb.targetId, visited: tb.visited, lastActiveAt: tb.lastActiveAt, savedQueryId: tb.savedQueryId, conversationId: tb.conversationId, sqlRevision: tb.sqlRevision, refreshAfterHours: tb.refreshAfterHours }))),
     );
     personalStorage.setItem(ATI_KEY, String(tabs.findIndex((t) => t.id === activeId)));
   } catch {
@@ -231,9 +235,12 @@ function persistTabs(tabs: Tab[], activeId: TabId): void {
   }
 }
 
+const MAX_PERSISTED_RESULT_TABS = 15;
+
 /** Persist bounded tab results index-aligned with qy_tabs and tagged with the
- * producing connection. Active-tab-first packing keeps both serialization
- * work and localStorage usage below a deterministic budget. */
+ * producing connection. Active-tab-first + LRU (by `visited`) packing keeps
+ * serialization work and storage usage below a deterministic budget even with
+ * 50+ open tabs. */
 function persistResults(tabs: Tab[], activeId: TabId, results: Record<TabId, TabResultSnapshot>): void {
   const pack = (tab: Tab): StoredResult => {
     const snap = results[tab.id];
@@ -246,11 +253,16 @@ function persistResults(tabs: Tab[], activeId: TabId, results: Record<TabId, Tab
   };
   const packed: StoredResult[] = tabs.map(() => null);
   let remaining = MAX_PERSISTED_RESULTS_BYTES;
+  let keptCount = 0;
   const activeIndex = tabs.findIndex((tab) => tab.id === activeId);
-  const order = [activeIndex, ...tabs.map((_, i) => i)].filter(
-    (i, pos, all) => i >= 0 && all.indexOf(i) === pos,
-  );
+  const othersByRecency = tabs
+    .map((tab, i) => ({ i, visited: tab.visited ?? 0 }))
+    .filter(({ i }) => i !== activeIndex)
+    .sort((a, b) => b.visited - a.visited || b.i - a.i)
+    .map(({ i }) => i);
+  const order = activeIndex >= 0 ? [activeIndex, ...othersByRecency] : othersByRecency;
   for (const i of order) {
+    if (keptCount >= MAX_PERSISTED_RESULT_TABS) break;
     const snap = results[tabs[i].id];
     if (!snap?.result || federatedRoute(snap.queryEnv) || !isResultSnapshotPersistable(snap)) continue;
     const bytes = snap.result.downloadBytes;
@@ -264,6 +276,7 @@ function persistResults(tabs: Tab[], activeId: TabId, results: Record<TabId, Tab
       remaining = 0;
     }
     packed[i] = pack(tabs[i]);
+    keptCount += 1;
   }
   const serialized = JSON.stringify(packed);
   try {

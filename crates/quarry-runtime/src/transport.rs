@@ -576,13 +576,15 @@ impl TunnelManager {
             .arg("-L")
             .arg(format!("127.0.0.1:{local_port}:{forward_host}:{port}"));
         if let Some(key) = &record.ssh_key {
-            let key = absolute(Path::new(key), &record.workspace)?;
-            if !key.is_file() {
-                return Err(RuntimeError::NotFound(
-                    "SSH private key is unavailable".into(),
-                ));
+            let key_path = absolute(Path::new(key), &record.workspace)?;
+            if !key_path.is_file() {
+                return Err(RuntimeError::NotFound(format!(
+                    "SSH private key is unavailable for '{}': {}",
+                    record.key,
+                    key_path.display()
+                )));
             }
-            command.arg("-i").arg(key);
+            command.arg("-i").arg(key_path);
         }
         command.arg(if let Some(user) = &record.ssh_user {
             format!("{user}@{ssh_host}")
@@ -795,26 +797,46 @@ async fn proxy_connect(proxy: &ProxyInfo, host: &str, port: u16) -> Result<TcpSt
 }
 
 fn ssh_setup_error(diagnostic: &str) -> RuntimeError {
-    let diagnostic = diagnostic.to_ascii_lowercase();
-    if diagnostic.contains("permission denied")
-        || diagnostic.contains("authentication failed")
-        || diagnostic.contains("no more authentication methods")
+    let lower = diagnostic.to_ascii_lowercase();
+    if lower.contains("permission denied")
+        || lower.contains("authentication failed")
+        || lower.contains("no more authentication methods")
     {
         RuntimeError::Invalid(
             "SSH authentication failed; update credentials or SSH configuration".into(),
         )
-    } else if diagnostic.contains("host key verification failed")
-        || diagnostic.contains("remote host identification has changed")
+    } else if lower.contains("host key verification failed")
+        || lower.contains("remote host identification has changed")
     {
         RuntimeError::Invalid("SSH host key verification failed; verify known_hosts".into())
-    } else if diagnostic.contains("could not resolve hostname") {
+    } else if lower.contains("could not resolve hostname") {
         RuntimeError::Operation("SSH hostname lookup failed".into())
-    } else if diagnostic.contains("connection refused") {
+    } else if lower.contains("connection refused") {
         RuntimeError::Operation("SSH connection refused".into())
     } else {
-        RuntimeError::Operation(
-            "SSH tunnel exited during setup; verify authentication, host key and target".into(),
-        )
+        let tail: Vec<&str> = diagnostic
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect();
+        let detail = tail
+            .iter()
+            .rev()
+            .take(2)
+            .rev()
+            .copied()
+            .collect::<Vec<_>>()
+            .join(" | ");
+        if detail.is_empty() {
+            RuntimeError::Operation(
+                "SSH tunnel exited during setup; verify authentication, host key and target".into(),
+            )
+        } else {
+            let summary: String = detail.chars().take(240).collect();
+            RuntimeError::Operation(format!(
+                "SSH tunnel exited during setup; verify authentication, host key and target ({summary})"
+            ))
+        }
     }
 }
 async fn resolved_ssh_configuration(
