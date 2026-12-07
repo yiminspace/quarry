@@ -8,7 +8,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-ASSETS = Path(__file__).resolve().parents[1] / "src/quarry/web_dist"
+ASSETS = Path(__file__).resolve().parents[1] / "web/dist"
 SESSION = {
     "access_token": "preview-only", "refresh_token": "preview-only",
     "expires_in": 3600, "user": {"id": "local-preview"},

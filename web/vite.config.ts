@@ -32,7 +32,7 @@ export default defineConfig(({ command, isPreview, mode }) => {
     plugins: [react()],
     base: "/quarry/",
     build: {
-      outDir: "../src/quarry/web_dist",
+      outDir: "dist",
       emptyOutDir: true,
     },
     test: {

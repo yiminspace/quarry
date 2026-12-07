@@ -31,8 +31,7 @@ use std::{
 };
 use tokio_stream::{StreamExt, wrappers::ReceiverStream};
 
-static UI: include_dir::Dir<'_> =
-    include_dir::include_dir!("$CARGO_MANIFEST_DIR/../../src/quarry/web_dist");
+static UI: include_dir::Dir<'_> = include_dir::include_dir!("$CARGO_MANIFEST_DIR/../../web/dist");
 #[derive(Clone)]
 pub struct WebState {
     pub host: Host,

@@ -1,6 +1,6 @@
 # 托管 Quarry
 
-[English](hosting.md) · [本地安装](install.md) · [Rust 架构](rust-preview.md)
+[English](hosting.md) · [本地安装](install.md)
 
 Quarry 托管版由一个官方 Docker 镜像提供网页、登录、只读数据库 API 和查询执行。
 部署者提供数据库与权限配置，可以使用镜像内置账号，也可以接入自己的身份系统。
@@ -177,4 +177,4 @@ Docker-in-Docker 需要 privileged 容器，请部署在可信主机上，或改
 真实查询/写入拦截/取消、本机 SQLite 保存和离线重启，以及原有本地 CLI/GUI/MCP 回归。
 GUI 模拟预览或编译成功不能代替这些验收。
 
-在应用中嵌入 Quarry 的方式见 [Rust 架构](rust-preview.md)。
+在应用中嵌入 Quarry 的方式见 [嵌入示例](../crates/quarry-service/examples/embedded_host.rs)。

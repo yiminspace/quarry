@@ -1,6 +1,8 @@
 //! Statement classification is a first guard. Drivers additionally enforce read-only transactions.
 use crate::*;
 use regex::Regex;
+use std::collections::HashMap;
+use std::sync::{OnceLock, RwLock};
 
 /// Blanks comments and quoted contents while preserving statement punctuation and byte length.
 /// Unterminated quotes/comments fail closed rather than accidentally treating their suffix as SQL.
@@ -88,8 +90,22 @@ fn skeleton_for(sql: &str, engine: Engine) -> Result<String> {
     }
     String::from_utf8(out).map_err(|_| Error::invalid("Invalid SQL encoding"))
 }
-fn matches(pattern: &str, s: &str) -> bool {
-    Regex::new(pattern).expect("constant regex").is_match(s)
+fn cached_regex(pattern: &'static str) -> Regex {
+    static CACHE: OnceLock<RwLock<HashMap<&'static str, Regex>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| RwLock::new(HashMap::new()));
+    if let Some(re) = cache.read().unwrap_or_else(|e| e.into_inner()).get(pattern) {
+        return re.clone();
+    }
+    let compiled = Regex::new(pattern).expect("constant regex");
+    cache
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(pattern)
+        .or_insert_with(|| compiled.clone())
+        .clone()
+}
+fn matches(pattern: &'static str, s: &str) -> bool {
+    cached_regex(pattern).is_match(s)
 }
 pub fn is_read_only(engine: Engine, query: &str) -> Result<bool> {
     if engine == Engine::Redis {
@@ -107,9 +123,7 @@ pub fn is_read_only(engine: Engine, query: &str) -> Result<bool> {
             sk,
         ) && !matches(
             r"(?i)\b(create|merge|set|delete|detach|remove|drop|call|foreach|load)\b",
-            &Regex::new(r"[.:]\s*\w+")
-                .unwrap()
-                .replace_all(&top_level(sk), " "),
+            &cached_regex(r"[.:]\s*\w+").replace_all(&top_level(sk), " "),
         ));
     }
     if engine == Engine::Sqlite && matches(r"(?i)^pragma\b", sk) {
@@ -447,9 +461,8 @@ pub fn override_outer_limit(sql: &str, limit: usize, engine: Engine) -> Result<S
         }
     }
     let top = top_level(&skeleton);
-    if let Some(lock) = Regex::new(r"(?i)\bFOR\s+(?:UPDATE|SHARE|NO\s+KEY\s+UPDATE|KEY\s+SHARE)\b")
-        .unwrap()
-        .find(&top)
+    if let Some(lock) =
+        cached_regex(r"(?i)\bFOR\s+(?:UPDATE|SHARE|NO\s+KEY\s+UPDATE|KEY\s+SHARE)\b").find(&top)
     {
         return Ok(format!(
             "{} LIMIT {limit} {}",
@@ -465,7 +478,7 @@ fn outer_limit_bounds(sql: &str, engine: Engine) -> Result<Option<(usize, usize)
     }
     let skeleton = skeleton_for(sql, engine)?;
     let top = top_level(&skeleton);
-    let pattern = Regex::new(r"(?i)\b(?:LIMIT|FETCH\s+(?:FIRST|NEXT)|OFFSET|SKIP)\b").unwrap();
+    let pattern = cached_regex(r"(?i)\b(?:LIMIT|FETCH\s+(?:FIRST|NEXT)|OFFSET|SKIP)\b");
     let candidates = pattern
         .find_iter(&top)
         .filter(|m| {
@@ -478,8 +491,7 @@ fn outer_limit_bounds(sql: &str, engine: Engine) -> Result<Option<(usize, usize)
     let start = first.start();
     let tail = &top[start..];
     let end = tail.find(';').map(|n| start + n).unwrap_or(sql.len());
-    let locking =
-        Regex::new(r"(?i)\bFOR\s+(?:UPDATE|SHARE|NO\s+KEY\s+UPDATE|KEY\s+SHARE)\b").unwrap();
+    let locking = cached_regex(r"(?i)\bFOR\s+(?:UPDATE|SHARE|NO\s+KEY\s+UPDATE|KEY\s+SHARE)\b");
     let end = locking
         .find(&top[start..end])
         .map(|m| start + m.start())

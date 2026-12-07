@@ -12,7 +12,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates/ crates/
 COPY apps/qy/ apps/qy/
 COPY apps/server/ apps/server/
-COPY --from=web /src/src/quarry/web_dist/ src/quarry/web_dist/
+COPY --from=web /src/web/dist/ web/dist/
 RUN cargo build --locked --release -p quarry-server
 
 FROM ubuntu:24.04 AS runtime

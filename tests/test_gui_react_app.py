@@ -1,5 +1,5 @@
-"""Browser + API checks for the React GUI at /quarry — the only frontend quarry
-ships; `gui.py` is backend-only (http.server + /api/* + serving web_dist).
+"""Browser + API checks for the React GUI at /quarry — embedded from `web/dist/`
+into the native Rust `qy` binary.
 
 The general feature matrix lives in test_gui_browser.py /
 test_gui_browser_features.py (the suite originally written against the
@@ -15,8 +15,7 @@ import urllib.request
 
 import pytest
 
-from conftest import TEST_DB_URL, _running_gui, requires_browser, stub_events, english_browser_context
-from quarry import __version__
+from conftest import TEST_DB_URL, _running_gui, _rust_binary, requires_browser, stub_events, english_browser_context
 from test_gui_browser import _select_testpg
 
 pytestmark = [requires_browser, pytest.mark.browser]
@@ -178,10 +177,8 @@ def test_stale_tables_response_does_not_overwrite(_pw_browser, tmp_path):
 def test_api_version(gui_server):
     code, body = gui_server.get("/api/version")
     assert code == 200
-    import os
     import subprocess
-    native = os.environ.get("QUARRY_RUST_BINARY")
-    version = subprocess.check_output([native, "--version"], text=True).strip().split()[-1] if native else __version__
+    version = subprocess.check_output([_rust_binary(), "--version"], text=True).strip().split()[-1]
     assert body == {"name": "Quarry", "version": version}
 
 

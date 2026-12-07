@@ -5,8 +5,8 @@ data grid, and save dark.png + light.png.
 
 Output directory: $RE_SNAPSHOT_DIR (or ./gui-screenshots). Needs the test
 Postgres (QUARRY_TEST_DB_URL, default postgresql://localhost:5432/quarry_test),
-Playwright + Chromium, and a prior `cd web && npm run build` (the wrapper
-scripts/gui-screenshots.sh handles all of that).
+Playwright + Chromium, and a prior `cd web && npm run build && cargo build --locked --bin qy`
+(the wrapper scripts/gui-screenshots.sh handles all of that).
 """
 from __future__ import annotations
 
@@ -84,19 +84,31 @@ def shoot(port: int) -> None:
         browser.close()
 
 
+def rust_binary() -> str:
+    explicit = os.environ.get("QUARRY_RUST_BINARY")
+    if explicit:
+        return explicit
+    for candidate in (REPO / "target/debug/qy", REPO / "target/release/qy"):
+        if candidate.is_file():
+            return str(candidate)
+    raise RuntimeError("Missing native qy binary — run 'cargo build --locked --bin qy' first.")
+
+
 def main() -> int:
     with tempfile.TemporaryDirectory(prefix="qy-shot-") as tmp:
         ws = make_workspace(Path(tmp))
         port = free_port()
+        cfg = Path(tmp) / "no-config.toml"
+        cfg.write_text("", encoding="utf-8")
         # isolate from the host's config.toml-registered workspaces
         env = {
             **os.environ,
-            "PYTHONPATH": str(REPO / "src"),
-            "QUARRY_CONFIG": str(Path(tmp) / "no-config.toml"),
+            "QUARRY_CONFIG": str(cfg),
+            "QUARRY_UPDATE_CHECK": "0",
         }
-        code = f"from quarry import gui; gui.serve(port={port}, ws_path={str(ws)!r}, open_browser=False)"
         proc = subprocess.Popen(
-            [sys.executable, "-c", code], env=env,
+            [rust_binary(), "--config", str(cfg), "--workspace", str(ws), "gui", "--port", str(port), "--no-browser"],
+            env=env,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         try:
