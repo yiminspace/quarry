@@ -1,31 +1,27 @@
 import { personalStorage, subscribeNativeRecordsReplaced } from "./platform";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cloudRouteVisible, connectionTargetId, useConnStore } from "./store/connStore";
+import {
+  applyKeepDraft,
+  applyPushHistory,
+  createHistoryNavState,
+  normalizeHistEntry,
+  SQL_HISTORY_MAX_ENTRIES,
+  SQL_HISTORY_STORAGE_KEY,
+  type HistEntry,
+  type HistoryNavState,
+} from "./sqlHistory";
 
-export type HistEntry = { sql: string; db: string | null; env: string | null; targetId?: string; ts: number };
+export type { HistEntry } from "./sqlHistory";
 
-// The legacy GUI's own history key and entry format ({sql,db,env,ts}). Keep
-// enough entries for a realistically large unbounded tab group to be closed
-// without dropping its earliest drafts.
-const STORAGE_KEY = "qy_hist";
-const MAX_ENTRIES = 1000;
-
-// Pre-{sql,db,env,ts} entries were bare SQL strings; normalize so `.sql` is
-// always a string (a bare-string entry would otherwise crash the History
-// modal's search the moment the user filters).
-function normalizeEntry(h: unknown): HistEntry | null {
-  if (typeof h === "string") return h ? { sql: h, db: null, env: null, ts: 0 } : null;
-  if (!h || typeof h !== "object") return null;
-  const o = h as Partial<HistEntry>;
-  if (typeof o.sql !== "string" || !o.sql) return null;
-  return { sql: o.sql, db: o.db ?? null, env: o.env ?? null, targetId: o.targetId ?? undefined, ts: o.ts ?? 0 };
-}
+const STORAGE_KEY = SQL_HISTORY_STORAGE_KEY;
+const MAX_ENTRIES = SQL_HISTORY_MAX_ENTRIES;
 
 function readHistory(): HistEntry[] {
   try {
     const raw = JSON.parse(personalStorage.getItem(STORAGE_KEY) ?? "[]");
     if (!Array.isArray(raw)) return [];
-    return raw.map(normalizeEntry).filter((e): e is HistEntry => e !== null);
+    return raw.map(normalizeHistEntry).filter((e): e is HistEntry => e !== null);
   } catch {
     return [];
   }
@@ -37,14 +33,6 @@ function persist(entries: HistEntry[]): void {
   } catch {
     // storage full/unavailable — history just won't survive a reload
   }
-}
-
-function unshift(prev: HistEntry[], sql: string, db: string | null, env: string | null): HistEntry[] {
-  const targetId = connectionTargetId(db, env);
-  if (prev[0]?.sql === sql && prev[0].db === db && prev[0].env === env && prev[0].targetId === targetId) return prev;
-  const next = [{ sql, db, env, targetId, ts: Date.now() }, ...prev].slice(0, MAX_ENTRIES);
-  persist(next);
-  return next;
 }
 
 /**
@@ -80,7 +68,7 @@ export function useSqlHistory() {
         const response = await fetch("/api/history", { cache: "no-store", signal: controller.signal });
         if (!response.ok) return;
         const entries: unknown = (await response.json()).history;
-        if (Array.isArray(entries)) setExecutionHistory(entries.map(normalizeEntry).filter((entry): entry is HistEntry => entry !== null));
+        if (Array.isArray(entries)) setExecutionHistory(entries.map(normalizeHistEntry).filter((entry): entry is HistEntry => entry !== null));
       } catch { /* Local browser drafts remain available. */ }
     }
     void reload();
@@ -101,32 +89,36 @@ export function useSqlHistory() {
       return true;
     }).slice(0, MAX_ENTRIES);
   }, [browserHistory, executionHistory, groups]);
-  const hiRef = useRef(-1);
-  const draftRef = useRef("");
-  const draftMetaRef = useRef<{ db: string | null; env: string | null }>({ db: null, env: null });
+  const navRef = useRef<HistoryNavState>(createHistoryNavState());
 
   const pushHist = useCallback((sql: string, db: string | null, env: string | null) => {
-    if (hiRef.current !== -1) {
-      const orphan = draftRef.current.trim();
-      if (orphan && orphan !== sql.trim()) {
-        setHistory((prev) => unshift(prev, orphan, draftMetaRef.current.db, draftMetaRef.current.env));
-      }
-    }
-    const trimmed = sql.trim();
-    if (trimmed) setHistory((prev) => unshift(prev, trimmed, db, env));
-    hiRef.current = -1;
+    const navSnapshot = navRef.current;
+    navRef.current = { ...navSnapshot, hi: -1 };
+    setHistory((prev) => {
+      const { entries } = applyPushHistory(prev, navSnapshot, sql, db, env, connectionTargetId);
+      if (entries !== prev) persist(entries);
+      return entries;
+    });
   }, []);
 
   const keepDraft = useCallback(
     (current: string, next: string, db: string | null, env: string | null) => {
-      const s = current.trim();
-      if (s && s !== next.trim()) pushHist(s, db, env);
+      const navSnapshot = navRef.current;
+      const trimmed = current.trim();
+      if (trimmed && trimmed !== next.trim()) {
+        navRef.current = { ...navSnapshot, hi: -1 };
+        setHistory((prev) => {
+          const { entries } = applyKeepDraft(prev, navSnapshot, current, next, db, env, connectionTargetId);
+          if (entries !== prev) persist(entries);
+          return entries;
+        });
+      }
     },
-    [pushHist],
+    [],
   );
 
   const finishHistoryNavigation = useCallback(() => {
-    if (hiRef.current !== -1) pushHist("", null, null);
+    if (navRef.current.hi !== -1) pushHist("", null, null);
   }, [pushHist]);
 
   // Walks history in-place without recording it; the in-progress draft is
@@ -140,21 +132,21 @@ export function useSqlHistory() {
       env: string | null = null,
     ): string | null => {
       if (dir === "up") {
-        if (hiRef.current >= history.length - 1) return null;
-        if (hiRef.current === -1) {
-          draftRef.current = currentValue;
-          draftMetaRef.current = { db, env };
+        if (navRef.current.hi >= history.length - 1) return null;
+        if (navRef.current.hi === -1) {
+          navRef.current.draft = currentValue;
+          navRef.current.draftMeta = { db, env };
         }
-        hiRef.current += 1;
-        return history[hiRef.current]?.sql ?? null;
+        navRef.current.hi += 1;
+        return history[navRef.current.hi]?.sql ?? null;
       }
-      if (hiRef.current <= -1) return null;
-      if (hiRef.current === 0) {
-        hiRef.current = -1;
-        return cloudRouteVisible(groups, draftMetaRef.current.env) ? draftRef.current : null;
+      if (navRef.current.hi <= -1) return null;
+      if (navRef.current.hi === 0) {
+        navRef.current.hi = -1;
+        return cloudRouteVisible(groups, navRef.current.draftMeta.env) ? navRef.current.draft : null;
       }
-      hiRef.current -= 1;
-      return history[hiRef.current]?.sql ?? null;
+      navRef.current.hi -= 1;
+      return history[navRef.current.hi]?.sql ?? null;
     },
     [groups, history],
   );

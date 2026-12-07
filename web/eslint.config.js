@@ -18,13 +18,8 @@ export default tseslint.config(
       "react-refresh": reactRefresh,
     },
     rules: {
-      // eslint-plugin-react-hooks v7's "recommended" bundles React Compiler
-      // readiness rules (purity/immutability/etc.) we're not opting into yet;
-      // take just the two hooks-correctness rules that catch missed-dependency
-      // / cross-feature shared-state bugs (the class of bug AGENTS.md's
-      // shared-state audit exists for).
       "react-hooks/rules-of-hooks": "error",
-      "react-hooks/exhaustive-deps": "warn",
+      "react-hooks/exhaustive-deps": "error",
       "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
     },
   },

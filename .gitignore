@@ -1,17 +1,14 @@
-# Python
+# Python (test harness & scripts)
 __pycache__/
 *.py[cod]
-*.egg-info/
 .pytest_cache/
-build/
-dist/
-.venv/
-venv/
-
-# Test coverage artifacts
 .coverage
 .coverage.*
 htmlcov/
+/build/
+/dist/
+.venv/
+venv/
 
 # Quarry — never commit a workspace with real connection secrets
 connections.toml
@@ -21,7 +18,7 @@ workspace/
 !examples/workspace/
 !examples/workspace/connections.toml
 
-# Frontend (Node is dev-only; built assets ship in the wheel)
+# Frontend (Node is dev-only; web/dist is embedded by Rust)
 web/node_modules/
 web/tsconfig.tsbuildinfo
 

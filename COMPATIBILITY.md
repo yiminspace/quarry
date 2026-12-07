@@ -1,9 +1,8 @@
 # Quarry interface and support contract
 
 Quarry 2.x follows the functional and state-preservation contracts below.
-Native crates, dependencies, and migration limits are recorded in
-[the Rust guide](docs/rust-preview.md) and
-[verification](docs/rust-verification.md). References to Python APIs below
+See [Cargo.toml](Cargo.toml), [the embedding example](crates/quarry-service/examples/embedded_host.rs),
+and [TESTING.md](TESTING.md) for crates and verification commands. References to Python APIs below
 describe the historical 1.x implementation.
 
 This document defines the stable interface contract starting with Quarry 1.0.0. Experimental capabilities are identified separately. Passing local tests is not a statement that every platform or database version is supported.

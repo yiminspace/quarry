@@ -17,8 +17,7 @@ use quarry_service::QuarryService;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use tower::ServiceExt;
-static UI: include_dir::Dir<'_> =
-    include_dir::include_dir!("$CARGO_MANIFEST_DIR/../../src/quarry/web_dist");
+static UI: include_dir::Dir<'_> = include_dir::include_dir!("$CARGO_MANIFEST_DIR/../../web/dist");
 #[derive(Clone)]
 struct App {
     auth: Arc<Auth>,

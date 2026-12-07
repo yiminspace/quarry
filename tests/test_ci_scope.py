@@ -107,7 +107,7 @@ class CIScopeTest(TestCase):
         self.write("CHANGELOG.md", self.changelog.replace("Existing notes.", "New workbench."))
         self.write("web/src/Grid.tsx", "export const Grid = () => null;")
         self.write("web/package-lock.json", "{}")
-        self.write("src/quarry/web_dist/assets/grid.js", "export const grid = null;")
+        self.write("web/dist/assets/grid.js", "export const grid = null;")
         self.write("tests/test_gui_browser_features.py", "# browser checks\n")
         self.assertEqual(self.profile(), "frontend")
         self.write("crates/quarry-core/src/lib.rs", "pub mod queries;")
@@ -115,7 +115,7 @@ class CIScopeTest(TestCase):
 
     def test_standalone_frontend_inputs_select_frontend_checks(self):
         for path in ("web/src/App.tsx", "web/package.json", "web/vite.config.ts", "web/public/favicon.svg",
-                     "src/quarry/web_dist/index.html", *sorted(scope.BROWSER_TESTS)):
+                     "web/dist/index.html", *sorted(scope.BROWSER_TESTS)):
             with self.subTest(path=path):
                 self.git("reset", "--hard", self.base)
                 self.write(path, "changed\n")

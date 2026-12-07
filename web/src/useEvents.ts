@@ -58,8 +58,8 @@ function checkWhatsNew(version: string): void {
     .catch(() => {});
 }
 
-/** Subscribe to the backend's `/api/events` SSE channel (see the Events
- * contract in `src/quarry/gui.py`). Events are refetch *hints*, never data:
+/** Subscribe to the backend's `/api/events` SSE channel (`apps/qy/src/http.rs`).
+ * Events are refetch *hints*, never data:
  *
  * - `workspace_changed` → bump `reloadToken` (one bump refetches both the
  *   connection tree and the saved-query list) + a confirmation toast.

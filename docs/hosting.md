@@ -1,6 +1,6 @@
 # Host Quarry
 
-[中文](hosting.zh-CN.md) · [Standalone installation](install.md) · [Rust architecture](rust-preview.md)
+[中文](hosting.zh-CN.md) · [Standalone installation](install.md)
 
 One official Docker image serves the workbench, sign-in, read-only database API,
 and query executor. Configure your databases and access grants, then choose the
@@ -206,4 +206,4 @@ cancellation, local SQLite persistence and offline restart, and the
 standalone CLI/GUI/MCP regression suite. Mock previews and successful builds are
 separate evidence, not substitutes.
 
-See [Rust architecture](rust-preview.md) to embed Quarry in another application.
+See [the embedding example](../crates/quarry-service/examples/embedded_host.rs) to embed Quarry in another application.

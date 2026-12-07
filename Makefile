@@ -1,32 +1,33 @@
-.PHONY: test test-unit test-integration test-e2e test-browser cov seed install browser-install preview-hosted
+.PHONY: check build test test-browser seed install browser-install preview-hosted
+
+# Canonical pre-PR verification gate across frontend, Rust, and repository invariants.
+check:
+	cd web && npm run lint && npm run test:unit && npx tsc -b
+	cargo fmt --all --check
+	cargo clippy --workspace --all-targets --locked -- -D warnings
+	cargo test --workspace --all-targets --locked
+	python3 -m unittest discover -s tests -p test_repo_invariants.py
+	python3 scripts/check_presentation.py
+
+# Build embedded frontend assets and the native Rust CLI/workbench binary.
+build:
+	cd web && npm run build
+	cargo build --locked -p quarry-cli
+
+# Native Rust workspace test suite.
+test:
+	cargo test --workspace --all-targets --locked
 
 # Manual hosted GUI preview with disposable demo data; no Console login needed.
 preview-hosted:
 	cd web && npm run build
 	python3 scripts/preview_hosted.py $(PREVIEW_ARGS)
 
-# Full layered run with an at-a-glance per-layer summary.
-test:
-	@bash scripts/test.sh
-
-test-unit:
-	@bash scripts/test.sh unit
-
-test-integration:
-	@bash scripts/test.sh integration
-
-test-e2e:
-	@bash scripts/test.sh e2e
-
-# Browser-driven GUI frontend tests (needs playwright + chromium + a DB).
+# Browser-driven GUI frontend tests against the native binary (needs playwright + chromium + a DB).
 test-browser:
-	@bash scripts/test.sh browser
+	python3 -m pytest tests/test_gui_browser.py tests/test_gui_react_app.py tests/test_gui_browser_features.py tests/test_gui_visual.py -m browser -q
 
-# Coverage gate: unit + integration must stay >= 95%.
-cov:
-	@bash scripts/coverage.sh
-
-# One-time: download the headless browser for the e2e/browser suite.
+# One-time: download the headless browser for the browser suite.
 browser-install:
 	python -m playwright install chromium
 
@@ -35,6 +36,6 @@ seed:
 	createdb quarry_test 2>/dev/null || true
 	psql "$${QUARRY_TEST_DB_URL:-postgresql://localhost:5432/quarry_test}" -f tests/seed.sql
 
-# Install dependencies for the Python test baseline and browser harness.
+# Install Python dependencies for the Playwright browser test harness.
 install:
-	python -m pip install pytest pytest-cov playwright "pymysql[rsa]"
+	python -m pip install pytest playwright

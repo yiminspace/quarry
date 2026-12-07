@@ -20,6 +20,7 @@ import subprocess
 import sys
 import time
 from contextlib import contextmanager
+from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
 
 import pytest
@@ -3136,11 +3137,9 @@ def _mk_live_page(browser, url):
     return ctx, pg
 
 
-def test_workspace_file_change_refreshes_sidebar_live(_pw_browser, tmp_path, monkeypatch):
+def test_workspace_file_change_refreshes_sidebar_live(_pw_browser, tmp_path):
     """Editing connections.toml on disk (CLI, agent, git pull…) must show up in
     the sidebar without a manual reload: watcher -> workspace_changed -> refetch."""
-    from quarry import gui
-    monkeypatch.setattr(gui, "WATCH_INTERVAL_SEC", 0.2)
     with _running_gui(tmp_path) as base:
         ctx, page = _mk_live_page(_pw_browser, base)
         try:
@@ -4245,9 +4244,8 @@ def _select_sqlite(page):
 
 @pytest.fixture()
 def page_registered_providers(_pw_browser, tmp_path, monkeypatch):
-    binary = os.environ.get("QUARRY_RUST_BINARY")
-    if not binary:
-        pytest.skip("provider registration requires the native Quarry binary")
+    from conftest import _rust_binary
+    binary = _rust_binary()
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
@@ -4979,7 +4977,6 @@ def test_sqlite_workspaces_resolve_same_relative_path_and_restore_own_results(pa
         assert own_tabs and all(tab['workspace'] == str((tmp_path / owner).resolve()) for tab in own_tabs)
 
 
-@pytest.mark.skipif(not os.environ.get('QUARRY_RUST_BINARY'), reason='Exact workspace routes require the Rust workbench')
 def test_duplicate_workspace_targets_are_selectable_and_survive_label_changes(page_sqlite_workspaces, tmp_path):
     from playwright.sync_api import expect
 
@@ -5016,7 +5013,6 @@ def test_duplicate_workspace_targets_are_selectable_and_survive_label_changes(pa
     assert len(requests) == 2
 
 
-@pytest.mark.skipif(not os.environ.get('QUARRY_RUST_BINARY'), reason='Exact saved query routes require the Rust workbench')
 def test_saved_query_prefers_owner_over_same_name_selected_workspace(page_sqlite_workspaces, tmp_path):
     from playwright.sync_api import expect
 
@@ -5127,17 +5123,148 @@ def test_quarry_focus_url_restores_table_without_running(page_sqlite_workspaces)
     assert queries == []
 
 
-# SQL-assistant browser coverage uses the real local conversation store with a
+class _LocalConversationStore:
+    """Self-contained SQLite conversation store used by `_AssistantBrowserStub`
+    to test browser assistant flows without calling a live LLM provider.
+
+    Resolves `QUARRY_AI_HOME/history.sqlite3` dynamically on each call so tests
+    can switch `QUARRY_AI_HOME` to share the native server's real history DB.
+    """
+
+    def __init__(self, default_path: Path):
+        self._default_path = default_path
+
+    @contextmanager
+    def _connect(self):
+        ai_home = os.environ.get("QUARRY_AI_HOME")
+        path = (Path(ai_home) / "history.sqlite3") if ai_home else self._default_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(path)
+        try:
+            with conn:
+                conn.execute("CREATE TABLE IF NOT EXISTS conversations (id TEXT PRIMARY KEY, document TEXT NOT NULL)")
+                yield conn
+        finally:
+            conn.close()
+
+    def _public(self, doc: dict) -> dict:
+        return {k: v for k, v in doc.items() if not k.startswith("_")}
+
+    def _load(self, db, cid: str) -> dict:
+        row = db.execute("SELECT document FROM conversations WHERE id = ?", (cid,)).fetchone()
+        if row is None:
+            raise LookupError("Conversation not found")
+        return json.loads(row[0])
+
+    def _save(self, db, doc: dict) -> dict:
+        doc["updatedAt"] = int(time.time() * 1000)
+        db.execute("INSERT OR REPLACE INTO conversations VALUES (?, ?)",
+                   (doc["id"], json.dumps(doc, ensure_ascii=False)))
+        return self._public(doc)
+
+    def create(self, *, db: str, env: str | None, workspace: str | None, sql: str,
+               fingerprint: str, title: str | None = None) -> dict:
+        import uuid
+        doc = {
+            "id": str(uuid.uuid4()), "title": (title or "SQL conversation")[:120],
+            "db": db, "env": env, "workspace": workspace, "sql": sql,
+            "revision": 0, "messages": [], "checkpoints": [], "_fingerprint": fingerprint,
+        }
+        with self._connect() as conn:
+            return self._save(conn, doc)
+
+    def get(self, cid: str) -> dict:
+        with self._connect() as conn:
+            return self._public(self._load(conn, cid))
+
+    def list_conversations(self) -> list[dict]:
+        with self._connect() as conn:
+            docs = [json.loads(r[0]) for r in conn.execute("SELECT document FROM conversations")]
+        return sorted(
+            ({k: v for k, v in self._public(d).items() if k not in ("messages", "checkpoints")} for d in docs),
+            key=lambda d: d["updatedAt"], reverse=True,
+        )
+
+    def update(self, cid: str, revision: int, sql: str) -> dict:
+        with self._connect() as conn:
+            doc = self._load(conn, cid)
+            assert revision == doc["revision"], "revision conflict"
+            if doc["sql"] != sql:
+                doc["sql"] = sql
+                doc["revision"] += 1
+            return self._save(conn, doc)
+
+    def append_message(self, cid: str, role: str, content: str, **extra) -> dict:
+        import uuid
+        msg = {"id": extra.get("id") or str(uuid.uuid4()), "role": role, "content": content}
+        for key in ("sql", "status", "checkpointId", "requestId", "baseRevision"):
+            if key in extra:
+                msg[key] = extra[key]
+        with self._connect() as conn:
+            doc = self._load(conn, cid)
+            if role == "user" and not any(m["role"] == "user" for m in doc["messages"]):
+                title = extra.get("title") or content
+                doc["title"] = " ".join(title.split())[:100] or "SQL conversation"
+            doc["messages"].append(msg)
+            return self._save(conn, doc)
+
+    def apply(self, cid: str, revision: int, sql: str, message_id: str, *, explicit: bool = False) -> dict:
+        import uuid
+        with self._connect() as conn:
+            doc = self._load(conn, cid)
+            message = next((m for m in doc["messages"] if m["id"] == message_id), None)
+            assert message and message["role"] == "assistant" and message.get("sql") == sql
+            checkpoint = next(
+                (cp for cp in doc["checkpoints"]
+                 if cp["id"] == message.get("checkpointId") and cp["messageId"] == message_id and cp["afterSql"] == sql),
+                None,
+            )
+            if checkpoint and doc["sql"] == sql:
+                assert 0 <= revision <= doc["revision"]
+                return self._public(doc)
+            assert revision == doc["revision"], "revision conflict"
+            if not explicit:
+                assert message.get("baseRevision", revision) == revision
+                assert not message.get("checkpointId")
+            if doc["sql"] != sql:
+                cp = {"id": str(uuid.uuid4()), "messageId": message_id,
+                      "beforeSql": doc["sql"], "afterSql": sql, "createdAt": int(time.time() * 1000)}
+                doc["checkpoints"].append(cp)
+                doc["sql"] = sql
+                doc["revision"] += 1
+                message["checkpointId"] = cp["id"]
+            return self._save(conn, doc)
+
+    def restore(self, cid: str, revision: int, checkpoint_id: str) -> dict:
+        import uuid
+        with self._connect() as conn:
+            doc = self._load(conn, cid)
+            checkpoint = next((cp for cp in doc["checkpoints"] if cp["id"] == checkpoint_id), None)
+            assert checkpoint
+            target = checkpoint["beforeSql"]
+            if doc["sql"] == target:
+                assert 0 <= revision <= doc["revision"]
+                return self._public(doc)
+            assert revision == doc["revision"], "revision conflict"
+            restoration = {"id": str(uuid.uuid4()), "beforeSql": doc["sql"],
+                           "afterSql": target, "createdAt": int(time.time() * 1000)}
+            checkpoint.setdefault("restorations", []).append(restoration)
+            doc["sql"] = target
+            doc["revision"] += 1
+            doc["messages"].append({"id": restoration["id"], "role": "system",
+                                    "content": "Previous SQL restored.",
+                                    "restoredCheckpointId": checkpoint["id"]})
+            return self._save(conn, doc)
+
+
+# SQL-assistant browser coverage uses a local SQLite conversation store with a
 # deterministic model boundary. It never calls a configured provider or needs
-# PostgreSQL. API/schema/provider policies are covered at their own layer.
+# PostgreSQL. API/schema/provider policies are covered in crates/quarry-assistant.
 class _AssistantBrowserStub:
     def __init__(self, page, tmp_path, monkeypatch, *, configured=True):
-        from quarry import assistant_config, assistant_store
-        monkeypatch.setattr(assistant_config, "system_reply_language", lambda: "en")
-        self.store = assistant_store
         monkeypatch.setenv('QUARRY_AI_HOME', str(tmp_path / 'assistant-browser'))
-        self.config_path = tmp_path / 'assistant-config.toml'
-        monkeypatch.setenv('QUARRY_CONFIG', str(self.config_path))
+        self.store = _LocalConversationStore(tmp_path / 'assistant-browser' / 'history.sqlite3')
+        self.config_path = tmp_path / 'config.toml'
         self.page = page
         self.configured = configured
         self.requests = []
@@ -5676,7 +5803,7 @@ def test_assistant_has_no_reply_language_settings_on_hover_or_focus(page_sqlite_
 
 
 def test_assistant_cli_reply_language_preserves_drafts_history_and_tab_state(page_sqlite, tmp_path, monkeypatch):
-    from quarry.assistant_config import set_reply_language
+    from conftest import _rust_binary
     page = page_sqlite
     stub = _assistant_ready(page, tmp_path, monkeypatch)
     queries = _assistant_query_requests(page)
@@ -5692,7 +5819,7 @@ def test_assistant_cli_reply_language_preserves_drafts_history_and_tab_state(pag
     accepted = 'Explain this SQL'
     assert field.input_value() == accepted
     request_count = len(stub.requests)
-    set_reply_language('zh')
+    subprocess.run([_rust_binary(), '--config', str(stub.config_path), 'ai', 'language', 'zh'], check=True)
     with page.expect_response('**/api/assistant/preferences'):
         page.evaluate("window.dispatchEvent(new Event('focus'))")
     assert field.input_value() == accepted
@@ -6765,9 +6892,8 @@ def _route_keepalive_state(page, state, calls=None):
 @contextmanager
 def _restartable_gui_process(tmp_path):
     import signal
-    import sys
     import urllib.request
-    from conftest import _write_ws, SRC
+    from conftest import _rust_binary, _write_ws
 
     _write_ws(tmp_path)
     config = tmp_path / "upgrade-config.toml"
@@ -6775,10 +6901,9 @@ def _restartable_gui_process(tmp_path):
     with socket.socket() as address:
         address.bind(("127.0.0.1", 0))
         port = address.getsockname()[1]
-    binary = os.environ.get("QUARRY_RUST_BINARY")
-    command = ([binary, "--config", str(config)] if binary else [sys.executable, "-m", "quarry.cli"])
-    command += ["--workspace", str(tmp_path), "gui", "--port", str(port), "--no-browser" if binary else "--no-open"]
-    env = dict(os.environ, QUARRY_CONFIG=str(config), QUARRY_UPDATE_CHECK="0", PYTHONPATH=str(SRC))
+    binary = _rust_binary()
+    command = [binary, "--config", str(config), "--workspace", str(tmp_path), "gui", "--port", str(port), "--no-browser"]
+    env = dict(os.environ, QUARRY_CONFIG=str(config), QUARRY_UPDATE_CHECK="0")
     log_path = tmp_path / "upgrade-server.log"
     log = log_path.open("ab")
 
@@ -7319,7 +7444,7 @@ def test_platform_cached_shell_reopens_with_entire_network_offline(page_sqlite, 
     from pathlib import Path
     import threading
 
-    assets = Path(__file__).resolve().parents[1] / 'src/quarry/web_dist'
+    assets = Path(__file__).resolve().parents[1] / 'web/dist'
     hosted = tmp_path / 'offline-site' / 'quarry'
     shutil.copytree(assets, hosted)
     index = hosted / 'index.html'
@@ -7368,7 +7493,7 @@ def test_platform_offline_icon_font_keeps_version_query_and_rejects_other_querie
     import threading
     from urllib.parse import urljoin
 
-    assets = Path(__file__).resolve().parents[1] / 'src/quarry/web_dist'
+    assets = Path(__file__).resolve().parents[1] / 'web/dist'
     hosted = tmp_path / 'offline-font-site' / 'quarry'
     shutil.copytree(assets, hosted)
     index = hosted / 'index.html'

@@ -24,6 +24,7 @@ SITE_ASSETS = frozenset({
 })
 WEB_CONFIG = frozenset({
     "web/eslint.config.js", "web/index.html", "web/package-lock.json", "web/package.json",
+    "web/scripts/check-invariants.mjs", "web/scripts/check-invariants.test.mjs",
     "web/tsconfig.json", "web/tsconfig.node.json", "web/vite.config.ts",
 })
 BROWSER_TESTS = frozenset({
@@ -127,7 +128,7 @@ def is_presentation(path: str) -> bool:
 def is_frontend(path: str) -> bool:
     return (
         path in WEB_CONFIG or path in BROWSER_TESTS
-        or path.startswith(("web/src/", "web/public/", "src/quarry/web_dist/"))
+        or path.startswith(("web/src/", "web/public/", "web/dist/"))
     )
 
 
