@@ -19,7 +19,7 @@ A database workbench for developers and their AI agents. Save a SQL query once, 
 
 ## Run your first saved query
 
-**Install Quarry** on macOS or Linux with an arm64 or x86_64 processor. The native executable includes the browser workbench and database drivers.
+**Install Quarry** on macOS Apple Silicon (`arm64`). The native executable includes the browser workbench and database drivers.
 
 ```sh
 curl -fsSL https://yiminspace.github.io/quarry/install.sh | sh

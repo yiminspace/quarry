@@ -19,7 +19,7 @@ Quarry 是你和 AI 助手共用的数据库工作台。把常用的 SQL 存进�
 
 ## 用 SQLite 统计待处理订单
 
-**安装 Quarry**。支持 arm64 和 x86_64 架构的 macOS、Linux，浏览器工作台和数据库驱动都内置在可执行文件中。
+**安装 Quarry**。原生二进制目前支持 Apple Silicon（`arm64`）macOS，浏览器工作台和数据库驱动都内置在可执行文件中。
 
 ```sh
 curl -fsSL https://yiminspace.github.io/quarry/install.sh | sh

@@ -1,7 +1,7 @@
 # Install and upgrade Quarry 2
 
-Supported release artifacts: macOS 11+ arm64/x86_64 and Linux glibc 2.28+ arm64/x86_64.
-Windows and musl/Alpine binaries are not part of this release.
+Supported native release artifacts: macOS 11+ Apple Silicon (`arm64`).
+Other platforms (Intel macOS, Linux, Windows) can build from source, or run the hosted Docker image on Linux.
 
 ## Native binary (no Python or Rust toolchain)
 
@@ -92,7 +92,7 @@ A breaking change stops automatic release. A new major version requires a
 coordinated installer and updater migration.
 
 The workflow prepares version metadata on a temporary release branch and
-validates the candidate archives on all four platforms, including the
+validates the candidate macOS Apple Silicon (`arm64`) archive, including the
 installer, packaged GUI and an existing workspace. It then tags and publishes
-those same archives and checksums. Manual releases can still be triggered
+that exact archive and checksums. Manual releases can still be triggered
 with an explicit version tag.

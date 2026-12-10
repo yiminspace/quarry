@@ -23,8 +23,8 @@ while [ "$#" -gt 0 ]; do
 done
 [ -n "$dir" ] || dir="${HOME:?HOME is required without --dir}/.local/bin"
 case "$dir" in /*) ;; *) dir="$(pwd -P)/$dir";; esac
-case "$(uname -s)" in Darwin) os=macos;; Linux) os=linux;; *) echo 'Supported: macOS and Linux' >&2; exit 1;; esac
-case "$(uname -m)" in arm64|aarch64) arch=arm64;; x86_64|amd64) arch=x86_64;; *) echo 'Unsupported architecture' >&2; exit 1;; esac
+case "$(uname -s)" in Darwin) os=macos;; *) echo 'Prebuilt native binaries currently support macOS Apple Silicon (arm64) only; build from source on other platforms.' >&2; exit 1;; esac
+case "$(uname -m)" in arm64|aarch64) arch=arm64;; *) echo 'Prebuilt native binaries currently support macOS Apple Silicon (arm64) only; build from source on other platforms.' >&2; exit 1;; esac
 if [ -z "$version" ]; then
   version=$(github_curl --max-time 30 --max-filesize 1048576 https://api.github.com/repos/yiminspace/quarry/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' | head -n 1)
   printf '%s\n' "$version" | grep -Eq '^2\.[0-9]+\.[0-9]+$' || { echo 'Rust stable release is not published; select an explicit published --version.' >&2; exit 1; }
