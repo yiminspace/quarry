@@ -23,8 +23,8 @@ while [ "$#" -gt 0 ]; do
 done
 [ -n "$dir" ] || dir="${HOME:?HOME is required without --dir}/.local/bin"
 case "$dir" in /*) ;; *) dir="$(pwd -P)/$dir";; esac
-case "$(uname -s)" in Darwin) os=macos;; *) echo 'Prebuilt native binaries currently support macOS Apple Silicon (arm64) only; build from source on other platforms.' >&2; exit 1;; esac
-case "$(uname -m)" in arm64|aarch64) arch=arm64;; *) echo 'Prebuilt native binaries currently support macOS Apple Silicon (arm64) only; build from source on other platforms.' >&2; exit 1;; esac
+case "$(uname -s)" in Darwin) os=macos;; Linux) os=linux;; *) echo 'Supported: macOS and Linux' >&2; exit 1;; esac
+case "$(uname -m)" in arm64|aarch64) arch=arm64;; x86_64|amd64) arch=x86_64;; *) echo 'Unsupported architecture' >&2; exit 1;; esac
 if [ -z "$version" ]; then
   version=$(github_curl --max-time 30 --max-filesize 1048576 https://api.github.com/repos/yiminspace/quarry/releases/latest | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' | head -n 1)
   printf '%s\n' "$version" | grep -Eq '^2\.[0-9]+\.[0-9]+$' || { echo 'Rust stable release is not published; select an explicit published --version.' >&2; exit 1; }
@@ -40,10 +40,14 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
-github_curl --max-time 120 --max-filesize 134217728 "$base/$asset" -o "$tmp/$asset"
 github_curl --max-time 30 --max-filesize 1048576 "$base/SHA256SUMS" -o "$tmp/SHA256SUMS"
 expected=$(awk -v f="$asset" '$2==f {print $1}' "$tmp/SHA256SUMS")
+if [ -z "$expected" ]; then
+  printf 'No prebuilt Quarry %s binary for %s-%s (new native releases target macOS Apple Silicon arm64 only; build from source on other platforms).\n' "$version" "$os" "$arch" >&2
+  exit 1
+fi
 printf '%s\n' "$expected" | grep -Eq '^[a-f0-9]{64}$' || { echo 'Missing/invalid checksum' >&2; exit 1; }
+github_curl --max-time 120 --max-filesize 134217728 "$base/$asset" -o "$tmp/$asset"
 if command -v sha256sum >/dev/null 2>&1; then actual=$(sha256sum "$tmp/$asset" | awk '{print $1}'); else actual=$(shasum -a 256 "$tmp/$asset" | awk '{print $1}'); fi
 [ "$actual" = "$expected" ] || { echo 'Checksum mismatch' >&2; exit 1; }
 tar -xzf "$tmp/$asset" -C "$tmp" qy
