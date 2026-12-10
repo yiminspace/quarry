@@ -190,7 +190,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - run: npm ci && npm run build
         working-directory: web
-      - uses: dtolnay/rust-toolchain@1.98.1
+      - uses: dtolnay/rust-toolchain@1.120.0
       - name: Build macOS Apple Silicon native executable
         run: cargo build --locked --release -p quarry-cli --target "$TARGET"
       - name: Package native release archive
