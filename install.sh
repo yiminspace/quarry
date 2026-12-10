@@ -40,10 +40,14 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
-github_curl --max-time 120 --max-filesize 134217728 "$base/$asset" -o "$tmp/$asset"
 github_curl --max-time 30 --max-filesize 1048576 "$base/SHA256SUMS" -o "$tmp/SHA256SUMS"
 expected=$(awk -v f="$asset" '$2==f {print $1}' "$tmp/SHA256SUMS")
+if [ -z "$expected" ]; then
+  printf 'No prebuilt Quarry %s binary for %s-%s (new native releases target macOS Apple Silicon arm64 only; build from source on other platforms).\n' "$version" "$os" "$arch" >&2
+  exit 1
+fi
 printf '%s\n' "$expected" | grep -Eq '^[a-f0-9]{64}$' || { echo 'Missing/invalid checksum' >&2; exit 1; }
+github_curl --max-time 120 --max-filesize 134217728 "$base/$asset" -o "$tmp/$asset"
 if command -v sha256sum >/dev/null 2>&1; then actual=$(sha256sum "$tmp/$asset" | awk '{print $1}'); else actual=$(shasum -a 256 "$tmp/$asset" | awk '{print $1}'); fi
 [ "$actual" = "$expected" ] || { echo 'Checksum mismatch' >&2; exit 1; }
 tar -xzf "$tmp/$asset" -C "$tmp" qy

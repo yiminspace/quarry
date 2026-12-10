@@ -7,6 +7,8 @@ pre-1.0 history followed the earlier development policy.
 
 ## [Unreleased]
 
+- Restrict native binary release builds and `install.sh` to macOS Apple Silicon (`arm64`) to reduce release build time (hosted Docker image builds remain unchanged).
+
 - Improve CLI discoverability and ergonomics: document all subcommands and options with examples in `--help`, support `db@env` shorthand and "Did you mean" suggestions on target lookup, fall back to a unique local target with a stderr notice when cloud discovery is unavailable, add `--filter` and `--verbose` to `qy connections` (hiding long resource IDs in compact table mode and labeling cloud groups distinctly), add `--search` and `--show-sql` to `qy list`, add `qy maintenance prune` for cleaning old backups, and include missing key paths and stderr tails in SSH tunnel errors.
 - Store native desktop query history in a row-level SQLite table (`personal_query_history`) with automatic one-time migration from legacy JSON documents, raising the retention limit from 1,000 to 10,000 entries while protecting at least 50 recent entries per database target.
 - Improve multi-tab workbench ergonomics: add `Cmd/Ctrl+K` quick tab search with cross-database scope toggle, add "Close tabs inactive > 7d" (preserving SQL in history), cap persisted tab result snapshots (`qy_tabres`) to the 15 most recently visited tabs, and add a toolbar button to copy the current tab as a ready-to-run `qy exec` CLI command.
