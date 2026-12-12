@@ -17,6 +17,7 @@ export type ConnEnv = {
   associatedTargetId?: string;
   providerLabel?: string;
   providerShortLabel?: string;
+  providerProfile?: string;
   sourceStatus?: CloudStatus;
   workspaceLabel?: string;
   placement?: "remote" | "local" | "cloud";

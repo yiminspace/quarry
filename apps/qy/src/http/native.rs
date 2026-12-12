@@ -819,7 +819,7 @@ impl CloudResource {
             provider.label, provider.origin, provider.profile
         );
         let mut entry = json!({"env":route_key(&self.id),"display_env":self.env,"source":"cloud","key":self.id,"resourceId":self.id,
-            "targetId":self.id,"providerLabel":provider_label,"providerShortLabel":provider.label,
+            "targetId":self.id,"providerLabel":provider_label,"providerShortLabel":provider.label,"providerProfile":provider.profile,
             "sourceStatus":self.status,"engine":self.engine,"production":self.production,"region":null,"ssh":false,"proxied":false});
         if let Some(association) = &self.association {
             for group in groups.iter_mut() {
@@ -845,7 +845,7 @@ impl CloudResource {
         {
             &mut groups[index]
         } else {
-            groups.push(json!({"group":group_id,"label":format!("{} · {}",self.project,provider_label),"ws":null,"items":[]}));
+            groups.push(json!({"group":group_id,"label":format!("{} · {}",self.project,provider_label),"cloudProject":self.project,"ws":null,"items":[]}));
             groups.last_mut().expect("added cloud group")
         };
         let items = group["items"].as_array_mut().expect("connection items");
@@ -940,6 +940,14 @@ mod tests {
         assert_eq!(
             groups[0]["items"][1]["envs"][0]["providerLabel"],
             "Fixture Cloud · https://lab.example/ · default"
+        );
+        assert_eq!(
+            groups[0]["items"][1]["envs"][0]["providerShortLabel"],
+            "Fixture Cloud"
+        );
+        assert_eq!(
+            groups[0]["items"][1]["envs"][0]["providerProfile"],
+            "default"
         );
         assert_eq!(groups[0]["items"][0]["envs"].as_array().unwrap().len(), 1);
         groups[0]["items"].as_array_mut().unwrap().pop();

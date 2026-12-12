@@ -5,7 +5,7 @@ import { copy } from "./clip";
 import { t, tv } from "./i18n";
 import { useModalEscape } from "./modalStack";
 import { PLATFORM_MODE } from "./platform";
-import { displayConnectionEnvironment, localTargetRoute, useConnStore } from "./store/connStore";
+import { displayConnectionEnvironment, displayDatabaseName, localTargetRoute, useConnStore } from "./store/connStore";
 import { toast } from "./store/toastStore";
 
 type Props = {
@@ -133,7 +133,7 @@ export default function ConnInfoModal({ db, env, cloud, onClose, onAfterLocalUp,
     <div className="vg-modal modal" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="vg-box box" id="cibox" style={{ width: "min(560px, 85%)" }}>
         <div className="vg-mh mh">
-          <i className="ti ti-info-circle" /> {t("conn_info")} · {db}
+          <i className="ti ti-info-circle" /> {t("conn_info")} · {displayDatabaseName(db)}
           {env ? ` @ ${cloud ? displayConnectionEnvironment(db, env) : env}` : ""}
         </div>
         <div id="cibody">

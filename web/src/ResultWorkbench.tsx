@@ -37,7 +37,7 @@ import SqlAssistant from "./SqlAssistant";
 import { useSqlAssistant } from "./useSqlAssistant";
 import { getConversation } from "./assistantApi";
 import RunControls from "./RunControls";
-import { ambiguousConnection, cloudRouteVisible, connectionEnvLabel, connectionTargetId, defaultEnvFor, displayConnectionEnvironment, federatedRoute, localTargetRoute, needsLocalTargetChoice, shortProviderLabel, useConnStore } from "./store/connStore";
+import { ambiguousConnection, cloudRouteVisible, connectionEnvLabel, connectionTargetId, defaultEnvFor, displayConnectionEnvironment, displayDatabaseName, federatedRoute, localTargetRoute, needsLocalTargetChoice, providerBadgeLabel, useConnStore } from "./store/connStore";
 import {
   isResultSnapshotPersistable,
   mostRecent,
@@ -1491,7 +1491,7 @@ export default function ResultWorkbench() {
                             ☁
                           </span>
                         )}
-                        {e.source === "cloud" && <span className="cloud-source-badge">{e.providerShortLabel ?? shortProviderLabel(e.providerLabel) ?? t("cloud_source")}</span>}
+                        {e.source === "cloud" && <span className="cloud-source-badge">{providerBadgeLabel(e, item.envs)}</span>}
                         {e.proxied && (
                           <span
                             className="vg-proxy-badge proxy-badge"
@@ -1535,7 +1535,7 @@ export default function ResultWorkbench() {
             key={JSON.stringify([current ? workspaceFor(current.db) : null, current?.db, current?.env, current?.production, activeTabId])}
             autoRun={autoRun}
             disabled={!current || typeof current.production !== "boolean"}
-            scope={[current?.db, current ? displayConnectionEnvironment(current.db, current.env) : null].filter(Boolean).join(" / ")}
+            scope={[current?.db ? displayDatabaseName(current.db) : null, current ? displayConnectionEnvironment(current.db, current.env) : null].filter(Boolean).join(" / ")}
             onRun={() => void run()}
             onModeChange={(enabled) => {
               const target = useConnStore.getState().current;
