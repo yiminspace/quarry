@@ -1095,10 +1095,40 @@ fn annotate_local_connections(host: &Host, payload: &mut Value) {
     let Ok(snap) = local_runtime_snapshot(host, false) else {
         return;
     };
+    let managed_keys: std::collections::HashSet<(String, String)> = host
+        .catalog()
+        .ok()
+        .and_then(|cat| cat.connections().ok())
+        .map(|conns| {
+            conns
+                .into_iter()
+                .filter(|record| {
+                    if record.env != "local" || record.ssh_host.is_some() {
+                        return false;
+                    }
+                    let expected_port = match record.spec().map(|s| s.engine.as_str()).ok() {
+                        Some("postgres") => snap.settings.postgres_port,
+                        Some("redis") => snap.settings.redis_port,
+                        Some("neptune") => snap.settings.neptune_port,
+                        _ => return false,
+                    };
+                    record_targets_managed_port(record, expected_port)
+                })
+                .map(|record| (record.workspace.to_string_lossy().into_owned(), record.key))
+                .collect()
+        })
+        .unwrap_or_default();
     let Some(groups) = payload.get_mut("groups").and_then(Value::as_array_mut) else {
         return;
     };
-    for group in groups {
+    let mut has_local_pg = false;
+    let mut has_local_redis = false;
+    for group in groups.iter_mut() {
+        let group_ws = group
+            .get("ws")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
         let Some(items) = group.get_mut("items").and_then(Value::as_array_mut) else {
             continue;
         };
@@ -1119,10 +1149,20 @@ fn annotate_local_connections(host: &Host, payload: &mut Value) {
                 if effective_env != Some("local") {
                     continue;
                 }
+                let key = env.get("key").and_then(Value::as_str).unwrap_or("");
+                if !managed_keys.contains(&(group_ws.clone(), key.to_owned())) {
+                    continue;
+                }
                 let engine = env.get("engine").and_then(Value::as_str).unwrap_or("");
                 let backend = match engine {
-                    "postgres" => Some(snap.postgres_backend.as_str()),
-                    "redis" => Some(snap.redis_backend.as_str()),
+                    "postgres" => {
+                        has_local_pg = true;
+                        Some(snap.postgres_backend.as_str())
+                    }
+                    "redis" => {
+                        has_local_redis = true;
+                        Some(snap.redis_backend.as_str())
+                    }
                     "neptune" => Some(if snap.neptune_reachable {
                         "native"
                     } else {
@@ -1137,6 +1177,112 @@ fn annotate_local_connections(host: &Host, payload: &mut Value) {
             }
         }
     }
+    let fold_pg = has_local_pg && (snap.postgres_backend == "ylab" || snap.settings.mode == "ylab");
+    let fold_redis =
+        has_local_redis && (snap.redis_backend == "ylab" || snap.settings.mode == "ylab");
+    if fold_pg || fold_redis {
+        fold_claimed_cloud_local_groups(
+            groups,
+            fold_pg.then_some(snap.settings.ylab_postgres.as_str()),
+            fold_redis.then_some(snap.settings.ylab_redis.as_str()),
+        );
+    }
+}
+
+fn is_ylab_cloud_local_env(env: &Value) -> bool {
+    if env.get("source").and_then(Value::as_str) != Some("cloud")
+        || env.get("display_env").and_then(Value::as_str) != Some("local")
+        || env.get("associatedTargetId").is_some()
+    {
+        return false;
+    }
+    let short = env
+        .get("providerShortLabel")
+        .and_then(Value::as_str)
+        .or_else(|| {
+            env.get("providerLabel")
+                .and_then(Value::as_str)
+                .and_then(|label| label.split(" · ").next())
+        })
+        .unwrap_or("");
+    short.eq_ignore_ascii_case("ylab")
+}
+
+/// Remove unassociated `cloud-local` federated sidebar entries from a single YLab
+/// provider when already claimed by `[local]` (`ylab_postgres` / `ylab_redis`),
+/// so they do not appear twice alongside the local workspace's `local ☁` entries.
+fn fold_claimed_cloud_local_groups(
+    groups: &mut Vec<Value>,
+    claimed_pg: Option<&str>,
+    claimed_redis: Option<&str>,
+) {
+    let is_cloud_local_group = |group: &Value| {
+        group.get("ws").is_none_or(Value::is_null)
+            && (group.get("cloudProject").and_then(Value::as_str) == Some("cloud-local")
+                || group
+                    .get("label")
+                    .and_then(Value::as_str)
+                    .is_some_and(|label| label.starts_with("cloud-local · ")))
+    };
+    let ylab_providers: std::collections::HashSet<&str> = groups
+        .iter()
+        .filter(|g| is_cloud_local_group(g))
+        .flat_map(|g| {
+            g.get("items")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+        })
+        .flat_map(|item| {
+            item.get("envs")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+        })
+        .filter(|env| is_ylab_cloud_local_env(env))
+        .filter_map(|env| env.get("providerLabel").and_then(Value::as_str))
+        .collect();
+    if ylab_providers.len() > 1 {
+        return;
+    }
+    for group in groups.iter_mut() {
+        if !is_cloud_local_group(group) {
+            continue;
+        }
+        let Some(items) = group.get_mut("items").and_then(Value::as_array_mut) else {
+            continue;
+        };
+        items.retain(|item| {
+            let label = item
+                .get("label")
+                .and_then(Value::as_str)
+                .or_else(|| item.get("db").and_then(Value::as_str))
+                .unwrap_or("");
+            let engine = item.get("engine").and_then(Value::as_str).unwrap_or("");
+            let claimed = match engine {
+                "postgres" => claimed_pg == Some(label),
+                "redis" => claimed_redis == Some(label),
+                _ => false,
+            };
+            if !claimed {
+                return true;
+            }
+            let all_unassociated_cloud_local = item
+                .get("envs")
+                .and_then(Value::as_array)
+                .is_some_and(|envs| !envs.is_empty() && envs.iter().all(is_ylab_cloud_local_env));
+            !all_unassociated_cloud_local
+        });
+    }
+    groups.retain(|group| {
+        if !is_cloud_local_group(group) {
+            return true;
+        }
+        group
+            .get("items")
+            .and_then(Value::as_array)
+            .is_some_and(|items| !items.is_empty())
+    });
 }
 
 fn record_targets_managed_port(
@@ -1191,6 +1337,13 @@ fn annotate_local_conninfo(
     if let Some(b) = backend {
         info["localBackend"] = json!(b);
         info["localMode"] = json!(snap.settings.mode);
+        if b == "ylab" {
+            match engine.as_str() {
+                "postgres" => info["ylabInstance"] = json!(snap.settings.ylab_postgres),
+                "redis" => info["ylabInstance"] = json!(snap.settings.ylab_redis),
+                _ => {}
+            }
+        }
     }
     if engine == "redis" {
         info["redisDatabases"] = json!(snap.redis_databases);
@@ -1850,5 +2003,96 @@ mod native_http_tests {
                 .0,
             200
         );
+    }
+
+    #[test]
+    fn fold_claimed_cloud_local_groups_respects_project_provider_and_association_bounds() {
+        let ylab_env = |id: &str, engine: &str| {
+            json!({
+                "env": id,
+                "display_env": "local",
+                "source": "cloud",
+                "engine": engine,
+                "providerLabel": "YLab · https://console.yiminlab.site/ · production",
+                "providerShortLabel": "YLab"
+            })
+        };
+        let mut groups = vec![
+            json!({
+                "group": "brain",
+                "ws": "/Users/test/.config/quarry/brain",
+                "items": [
+                    {"db": "matrix_runtime", "engine": "postgres", "envs": [{"env": "local", "engine": "postgres"}]}
+                ]
+            }),
+            // Non-cloud-local cloud project with same DB name must NOT be folded.
+            json!({
+                "group": "cloud-group:other-project",
+                "label": "demo · YLab · https://console.yiminlab.site/ · production",
+                "cloudProject": "demo",
+                "ws": null,
+                "items": [
+                    {"db": "cloud-db:other", "label": "matrix_runtime", "engine": "postgres", "envs": [ylab_env("cloud:f:other", "postgres")]}
+                ]
+            }),
+            json!({
+                "group": "cloud-group:abc",
+                "label": "cloud-local · YLab · https://console.yiminlab.site/ · production",
+                "cloudProject": "cloud-local",
+                "ws": null,
+                "items": [
+                    {"db": "cloud-db:111", "label": "matrix_runtime", "engine": "postgres", "envs": [ylab_env("cloud:f:1", "postgres")]},
+                    {"db": "cloud-db:222", "label": "runtime_redis", "engine": "redis", "envs": [ylab_env("cloud:f:2", "redis")]},
+                    {"db": "cloud-db:333", "label": "scratch_pg", "engine": "postgres", "envs": [ylab_env("cloud:f:3", "postgres")]},
+                    // Item with both local and dev envs must NOT be dropped.
+                    {
+                        "db": "cloud-db:444",
+                        "label": "matrix_runtime",
+                        "engine": "postgres",
+                        "envs": [
+                            ylab_env("cloud:f:4", "postgres"),
+                            {"env": "cloud:f:5", "display_env": "dev", "source": "cloud", "engine": "postgres", "providerShortLabel": "YLab"}
+                        ]
+                    }
+                ]
+            }),
+        ];
+        fold_claimed_cloud_local_groups(&mut groups, Some("matrix_runtime"), Some("runtime_redis"));
+        assert_eq!(groups.len(), 3);
+        assert_eq!(groups[1]["items"].as_array().unwrap().len(), 1);
+        let remaining = groups[2]["items"].as_array().unwrap();
+        assert_eq!(remaining.len(), 2);
+        assert_eq!(remaining[0]["label"], "scratch_pg");
+        assert_eq!(remaining[1]["db"], "cloud-db:444");
+
+        // Multi-provider YLab ambiguity: do not fold when two distinct YLab profiles exist.
+        let mut multi_provider = vec![
+            json!({
+                "group": "cloud-group:p1",
+                "cloudProject": "cloud-local",
+                "ws": null,
+                "items": [{"db": "cloud-db:a", "label": "matrix_runtime", "engine": "postgres", "envs": [ylab_env("cloud:f:a", "postgres")]}]
+            }),
+            json!({
+                "group": "cloud-group:p2",
+                "cloudProject": "cloud-local",
+                "ws": null,
+                "items": [{
+                    "db": "cloud-db:b",
+                    "label": "matrix_runtime",
+                    "engine": "postgres",
+                    "envs": [{
+                        "env": "cloud:f:b",
+                        "display_env": "local",
+                        "source": "cloud",
+                        "engine": "postgres",
+                        "providerLabel": "YLab · https://staging.yiminlab.site/ · staging",
+                        "providerShortLabel": "YLab"
+                    }]
+                }]
+            }),
+        ];
+        fold_claimed_cloud_local_groups(&mut multi_provider, Some("matrix_runtime"), None);
+        assert_eq!(multi_provider.len(), 2);
     }
 }

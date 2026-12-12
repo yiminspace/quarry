@@ -16,6 +16,8 @@ export type ConnEnv = {
   targetId?: string;
   associatedTargetId?: string;
   providerLabel?: string;
+  providerShortLabel?: string;
+  providerProfile?: string;
   sourceStatus?: CloudStatus;
   workspaceLabel?: string;
   placement?: "remote" | "local" | "cloud";
@@ -132,6 +134,7 @@ export type ConnInfo = {
   localBackend?: "ylab" | "docker" | "native" | "stopped";
   localMode?: "auto" | "ylab" | "docker";
   redisDatabases?: number;
+  ylabInstance?: string;
 };
 
 export type LocalConfigSettings = {

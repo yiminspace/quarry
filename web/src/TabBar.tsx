@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { t } from "./i18n";
-import { cloudRouteVisible, displayConnectionEnvironment, useConnStore } from "./store/connStore";
+import { cloudRouteVisible, displayConnectionEnvironment, displayDatabaseName, useConnStore } from "./store/connStore";
 import { sameTabGroup, tabTitle, useTabsStore, type Tab } from "./store/tabsStore";
 
 export type TabBarProps = {
@@ -46,7 +46,9 @@ export default function TabBar({ onSwitch, onClose, isProduction = false, contex
   const filteredMenuTabs = searchableTabs.filter((tab) => {
     const q = search.trim().toLowerCase();
     if (!q) return true;
-    return `${tabTitle(tab)} ${tab.db ?? ""} ${tab.env ?? ""} ${tab.sql}`.toLowerCase().includes(q);
+    const dbLabel = tab.db ? displayDatabaseName(tab.db) : "";
+    const envLabel = tab.db && tab.env ? displayConnectionEnvironment(tab.db, tab.env) : (tab.env ?? "");
+    return `${tabTitle(tab)} ${dbLabel} ${tab.db ?? ""} ${envLabel} ${tab.env ?? ""} ${tab.sql}`.toLowerCase().includes(q);
   });
   useEffect(() => {
     const strip = stripRef.current;
@@ -151,7 +153,12 @@ export default function TabBar({ onSwitch, onClose, isProduction = false, contex
               stripRef.current?.querySelector<HTMLElement>(`[data-i="${index}"]`)?.focus();
             }
           }}
-          title={`${tabTitle(tab)} · ${tab.db ?? ""}${tab.env ? `@${displayConnectionEnvironment(tab.db || "", tab.env)}` : ""}\n${tab.sql.slice(0, 300)}`}
+          title={(() => {
+            const titleText = tabTitle(tab);
+            const connText = `${tab.db ? displayDatabaseName(tab.db) : ""}${tab.env ? `@${displayConnectionEnvironment(tab.db || "", tab.env)}` : ""}`;
+            const header = connText && titleText !== connText ? `${titleText} · ${connText}` : titleText;
+            return `${header}\n${tab.sql.slice(0, 300)}`;
+          })()}
           draggable
           onClick={() => {
             if (renamingId === tab.id) return;
@@ -257,7 +264,7 @@ export default function TabBar({ onSwitch, onClose, isProduction = false, contex
                 if (menuRef.current) menuRef.current.open = false;
               }} title={tabTitle(tab)}>
                 {tab.id === activeId ? "✓ " : ""}{tabTitle(tab)}
-                {searchAllDbs && tab.db ? ` · ${tab.db}${tab.env ? `@${displayConnectionEnvironment(tab.db, tab.env)}` : ""}` : ""}
+                {searchAllDbs && tab.db ? ` · ${displayDatabaseName(tab.db)}${tab.env ? `@${displayConnectionEnvironment(tab.db, tab.env)}` : ""}` : ""}
               </button>
             ))}
             {filteredMenuTabs.length === 0 && <div className="tab-menu-empty">{t("no_tabs_found")}</div>}

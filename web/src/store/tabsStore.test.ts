@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { QueryResult } from "../api";
 import { t } from "../i18n";
+import { useConnStore } from "./connStore";
 import {
   MAX_PERSISTED_RESULT_BYTES,
   parseMainTable,
@@ -95,6 +96,81 @@ describe("tabTitle", () => {
 
   it("falls back to db@env when there is no SQL", () => {
     expect(tabTitle(tab({ sql: "  ", db: "shop", env: "prod" }))).toBe("shop@prod");
+  });
+
+  it("uses readable database label, caches folded labels, and disambiguates multi-provider short names", () => {
+    useConnStore.setState({
+      groups: [
+        {
+          group: "cloud-group:1",
+          ws: null,
+          items: [
+            {
+              db: "cloud-db:36375ce7ef5632",
+              label: "matrix_runtime",
+              is_env_set: true,
+              engine: "postgres",
+              envs: [
+                {
+                  env: "cloud:f:abc",
+                  display_env: "local",
+                  source: "cloud",
+                  key: "f:abc",
+                  engine: "postgres",
+                  region: null,
+                  ssh: false,
+                  proxied: false,
+                  providerLabel: "YLab · https://console.yiminlab.site/ · production",
+                  providerShortLabel: "",
+                  providerProfile: "production",
+                },
+              ],
+            },
+            {
+              db: "cloud-db:multi",
+              label: "shared_db",
+              is_env_set: true,
+              engine: "postgres",
+              envs: [
+                {
+                  env: "cloud:f:p1",
+                  display_env: "dev",
+                  source: "cloud",
+                  key: "f:p1",
+                  engine: "postgres",
+                  region: null,
+                  ssh: false,
+                  proxied: false,
+                  providerLabel: "YLab · https://a.example/ · prod",
+                  providerShortLabel: "YLab",
+                  providerProfile: "prod",
+                },
+                {
+                  env: "cloud:f:p2",
+                  display_env: "dev",
+                  source: "cloud",
+                  key: "f:p2",
+                  engine: "postgres",
+                  region: null,
+                  ssh: false,
+                  proxied: false,
+                  providerLabel: "YLab · https://b.example/ · staging",
+                  providerShortLabel: "YLab",
+                  providerProfile: "staging",
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    // Empty providerShortLabel falls back to shortProviderLabel(providerLabel).
+    expect(tabTitle(tab({ sql: "", db: "cloud-db:36375ce7ef5632", env: "cloud:f:abc" }))).toBe("matrix_runtime@local · YLab");
+    // Multi-provider same short label disambiguates with profile.
+    expect(tabTitle(tab({ sql: "", db: "cloud-db:multi", env: "cloud:f:p2" }))).toBe("shared_db@dev · YLab · staging");
+    // After the item is folded/removed from groups, the cached human-readable label is retained.
+    useConnStore.setState({ groups: [] });
+    expect(tabTitle(tab({ sql: "", db: "cloud-db:36375ce7ef5632", env: null }))).toBe("matrix_runtime");
   });
 
   it("falls back to the new-query placeholder with neither SQL nor a connection", () => {

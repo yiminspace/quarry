@@ -4,7 +4,7 @@ import { PLATFORM_MODE, personalStorage, subscribeNativeRecordsReplaced } from "
 import { create } from "zustand";
 import type { QueryResult, SavedQuery } from "../api";
 import { t } from "../i18n";
-import { cloudRouteVisible, connectionTargetId, displayConnectionEnvironment, federatedRoute, useConnStore } from "./connStore";
+import { cloudRouteVisible, connectionTargetId, displayConnectionEnvironment, displayDatabaseName, federatedRoute, useConnStore } from "./connStore";
 
 export type TabId = string;
 
@@ -327,7 +327,7 @@ export function tabTitle(tab: Tab): string {
   if (tab.title) return tab.title;
   const sql = tab.sql.trim();
   if (sql) return parseMainTable(sql) ?? sql.split(/\s+/).slice(0, 2).join(" ");
-  if (tab.db) return tab.db + (tab.env ? `@${displayConnectionEnvironment(tab.db, tab.env)}` : "");
+  if (tab.db) return displayDatabaseName(tab.db) + (tab.env ? `@${displayConnectionEnvironment(tab.db, tab.env)}` : "");
   return t("new_query");
 }
 
