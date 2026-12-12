@@ -19,6 +19,8 @@ export type ConnEnv = {
   sourceStatus?: CloudStatus;
   workspaceLabel?: string;
   placement?: "remote" | "local" | "cloud";
+  localBackend?: "ylab" | "docker" | "native" | "stopped";
+  localMode?: "auto" | "ylab" | "docker";
 };
 
 export type VersionInfo = { name: string; version: string };
@@ -127,6 +129,31 @@ export type ConnInfo = {
   notes: string | null;
   file: string;
   tunnel: ConnTunnel | null;
+  localBackend?: "ylab" | "docker" | "native" | "stopped";
+  localMode?: "auto" | "ylab" | "docker";
+  redisDatabases?: number;
+};
+
+export type LocalConfigSettings = {
+  mode: "auto" | "ylab" | "docker";
+  postgresPort: number;
+  redisPort: number;
+  neptunePort: number;
+  redisDatabases: number;
+  ylabPostgres: string;
+  ylabRedis: string;
+};
+
+export type LocalConfigResponse = {
+  config: LocalConfigSettings;
+  runtime: {
+    activeBackend: "ylab" | "docker" | "stopped";
+    fallbackReason: string | null;
+    postgres: { reachable: boolean; backend: string; port: number };
+    redis: { reachable: boolean; backend: string; port: number; databases: number };
+    neptune: { reachable: boolean; backend: string; port: number };
+  };
+  configPath: string;
 };
 
 export type WorkspaceItem = {
@@ -299,6 +326,14 @@ export function fetchConnInfo(
 
 export function fetchWorkspaces(): Promise<WorkspacesResponse> {
   return getJSON("/api/workspaces");
+}
+
+export function fetchLocalConfig(): Promise<LocalConfigResponse> {
+  return getJSON("/api/local/config");
+}
+
+export function updateLocalConfig(patch: Partial<LocalConfigSettings>): Promise<LocalConfigResponse> {
+  return postJSON("/api/local/config", patch);
 }
 
 export function fetchKeepAlive(): Promise<KeepAliveResponse> {

@@ -1,5 +1,14 @@
 import { useEffect, useState } from "react";
-import { addWorkspace, fetchWorkspaces, removeWorkspace, type WorkspacesResponse } from "./api";
+import {
+  addWorkspace,
+  fetchLocalConfig,
+  fetchWorkspaces,
+  removeWorkspace,
+  updateLocalConfig,
+  type LocalConfigResponse,
+  type LocalConfigSettings,
+  type WorkspacesResponse,
+} from "./api";
 import { t, tv } from "./i18n";
 import { useModalEscape } from "./modalStack";
 import { useConnStore } from "./store/connStore";
@@ -8,6 +17,13 @@ import { toast } from "./store/toastStore";
 
 type Props = { onClose: () => void };
 
+function localBackendLabel(backend: string): string {
+  if (backend === "ylab") return t("local_backend_ylab");
+  if (backend === "docker") return t("local_backend_docker");
+  if (backend === "native") return t("local_backend_native");
+  return t("local_backend_stopped");
+}
+
 /** config.toml-registered workspace dirs: list (with missing-dir /
  * no-connections warnings), add, and confirm-gated remove — legacy
  * `openWorkspaces()` DOM (`.wslist/.wsrow/.wspath/.wswarn/.wsadd/.wsconfig`).
@@ -15,6 +31,9 @@ type Props = { onClose: () => void };
 export default function WorkspaceModal({ onClose }: Props) {
   const [data, setData] = useState<WorkspacesResponse | null>(null);
   const [input, setInput] = useState("");
+  const [localCfg, setLocalCfg] = useState<LocalConfigResponse | null>(null);
+  const [draft, setDraft] = useState<LocalConfigSettings | null>(null);
+  const [savingLocal, setSavingLocal] = useState(false);
 
   useModalEscape(onClose);
 
@@ -22,7 +41,29 @@ export default function WorkspaceModal({ onClose }: Props) {
     fetchWorkspaces()
       .then(setData)
       .catch((e) => toast(String((e as Error).message ?? e), false));
+    fetchLocalConfig()
+      .then((res) => {
+        setLocalCfg(res);
+        setDraft(res.config);
+      })
+      .catch(() => {});
   }, []);
+
+  const doSaveLocal = async (): Promise<void> => {
+    if (!draft) return;
+    setSavingLocal(true);
+    try {
+      const next = await updateLocalConfig(draft);
+      setLocalCfg(next);
+      setDraft(next.config);
+      toast(t("local_cfg_saved"), true);
+      useConnStore.getState().requestReload();
+    } catch (e) {
+      toast(String((e as Error).message ?? e), false);
+    } finally {
+      setSavingLocal(false);
+    }
+  };
 
   const doAdd = async (): Promise<void> => {
     const dir = input.trim();
@@ -131,6 +172,124 @@ export default function WorkspaceModal({ onClose }: Props) {
                   <i className="ti ti-plus" /> {t("ws_add")}
                 </button>
               </div>
+              {localCfg && draft && (
+                <div className="localcfg" data-testid="local-config-section">
+                  <div className="localcfg-head">
+                    <span>
+                      <i className="ti ti-cloud-computing" /> {t("local_cfg_title")}
+                    </span>
+                    <span className={`localcfg-pill${localCfg.runtime.activeBackend !== "stopped" ? " ok" : ""}`}>
+                      {localBackendLabel(localCfg.runtime.activeBackend)}
+                    </span>
+                  </div>
+                  <div className="localcfg-status">
+                    <span className={`localcfg-pill${localCfg.runtime.postgres.reachable ? " ok" : ""}`}>
+                      PG:{localCfg.runtime.postgres.port} · {localBackendLabel(localCfg.runtime.postgres.backend)}
+                    </span>
+                    <span className={`localcfg-pill${localCfg.runtime.redis.reachable ? " ok" : ""}`}>
+                      Redis:{localCfg.runtime.redis.port} · {localBackendLabel(localCfg.runtime.redis.backend)} ({localCfg.runtime.redis.databases} slots)
+                    </span>
+                    <span className={`localcfg-pill${localCfg.runtime.neptune.reachable ? " ok" : ""}`}>
+                      Neptune:{localCfg.runtime.neptune.port} · {localBackendLabel(localCfg.runtime.neptune.backend)}
+                    </span>
+                  </div>
+                  {localCfg.runtime.fallbackReason && (
+                    <div style={{ color: "var(--fg3)", fontSize: "11px" }}>
+                      {localCfg.runtime.fallbackReason}
+                    </div>
+                  )}
+                  <div className="localcfg-modes" role="radiogroup" aria-label={t("local_cfg_mode")}>
+                    {(["auto", "ylab", "docker"] as const).map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        className={`vg-btn btn${draft.mode === mode ? " on" : ""}`}
+                        data-testid={`local-mode-${mode}`}
+                        aria-pressed={draft.mode === mode}
+                        style={draft.mode === mode ? { borderColor: "var(--acc)", color: "var(--fg)" } : undefined}
+                        onClick={() => setDraft({ ...draft, mode })}
+                      >
+                        {t(`local_cfg_mode_${mode}`)}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="localcfg-grid">
+                    <label className="localcfg-field">
+                      <span>{t("local_cfg_pg_port")}</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={65535}
+                        data-testid="local-pg-port"
+                        value={draft.postgresPort}
+                        onChange={(e) => setDraft({ ...draft, postgresPort: Number(e.target.value) || 0 })}
+                      />
+                    </label>
+                    <label className="localcfg-field">
+                      <span>{t("local_cfg_redis_port")}</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={65535}
+                        data-testid="local-redis-port"
+                        value={draft.redisPort}
+                        onChange={(e) => setDraft({ ...draft, redisPort: Number(e.target.value) || 0 })}
+                      />
+                    </label>
+                    <label className="localcfg-field">
+                      <span>{t("local_cfg_neptune_port")}</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={65535}
+                        data-testid="local-neptune-port"
+                        value={draft.neptunePort}
+                        onChange={(e) => setDraft({ ...draft, neptunePort: Number(e.target.value) || 0 })}
+                      />
+                    </label>
+                    <label className="localcfg-field">
+                      <span>{t("local_cfg_redis_dbs")}</span>
+                      <input
+                        type="number"
+                        min={16}
+                        max={256}
+                        data-testid="local-redis-dbs"
+                        value={draft.redisDatabases}
+                        onChange={(e) => setDraft({ ...draft, redisDatabases: Number(e.target.value) || 64 })}
+                      />
+                    </label>
+                    <label className="localcfg-field">
+                      <span>{t("local_cfg_ylab_pg")}</span>
+                      <input
+                        type="text"
+                        data-testid="local-ylab-pg"
+                        value={draft.ylabPostgres}
+                        onChange={(e) => setDraft({ ...draft, ylabPostgres: e.target.value })}
+                      />
+                    </label>
+                    <label className="localcfg-field">
+                      <span>{t("local_cfg_ylab_redis")}</span>
+                      <input
+                        type="text"
+                        data-testid="local-ylab-redis"
+                        value={draft.ylabRedis}
+                        onChange={(e) => setDraft({ ...draft, ylabRedis: e.target.value })}
+                      />
+                    </label>
+                  </div>
+                  <div className="localcfg-actions">
+                    <button
+                      type="button"
+                      className="vg-btn btn"
+                      data-testid="local-config-save"
+                      disabled={savingLocal}
+                      onClick={() => void doSaveLocal()}
+                    >
+                      <i className={`ti ${savingLocal ? "ti-loader" : "ti-device-floppy"}`} /> {t("local_cfg_save")}
+                    </button>
+                  </div>
+                </div>
+              )}
               <div className="vg-wsconfig wsconfig">
                 {t("ws_config")}: {data.config}
               </div>

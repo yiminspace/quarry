@@ -3,8 +3,17 @@
 //! Each accepted TCP connection opens one WebSocket to the hosted server's
 //! tunnel endpoint, authenticated by a ticket the owner issued from the web
 //! workbench. Bytes are forwarded verbatim, so any database driver works.
+use async_trait::async_trait;
 use futures_util::{SinkExt, StreamExt};
 use quarry_service::{Failure, Result};
+use std::{
+    net::SocketAddr,
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
+};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::sync::Mutex;
+use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, http::HeaderValue};
 
 fn failure(status: u16, code: &str, message: &str) -> Failure {
     Failure {
@@ -13,9 +22,79 @@ fn failure(status: u16, code: &str, message: &str) -> Failure {
         message: message.into(),
     }
 }
-use std::net::SocketAddr;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, http::HeaderValue};
+
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+#[derive(Debug, Clone)]
+pub struct TicketLease {
+    pub ticket: String,
+    pub expires_at: u64,
+}
+
+#[async_trait]
+pub trait TicketProvider: Send + Sync {
+    async fn issue(&self) -> Result<TicketLease>;
+}
+
+const RENEW_BEFORE_EXPIRY_SECS: u64 = 600;
+
+struct TicketCache {
+    provider: Arc<dyn TicketProvider>,
+    lease: Mutex<Option<TicketLease>>,
+}
+
+impl TicketCache {
+    fn new(provider: Arc<dyn TicketProvider>) -> Self {
+        Self {
+            provider,
+            lease: Mutex::new(None),
+        }
+    }
+
+    async fn current(&self, now: u64) -> Result<String> {
+        let mut guard = self.lease.lock().await;
+        if let Some(lease) = guard.as_ref()
+            && lease.expires_at > now.saturating_add(RENEW_BEFORE_EXPIRY_SECS)
+        {
+            return Ok(lease.ticket.clone());
+        }
+        let fresh = self.provider.issue().await?;
+        validate_ticket(&fresh.ticket)?;
+        let ticket = fresh.ticket.clone();
+        *guard = Some(fresh);
+        Ok(ticket)
+    }
+
+    async fn refresh(&self, rejected: &str) -> Result<String> {
+        let mut guard = self.lease.lock().await;
+        // Another task may have already rotated the ticket.
+        if let Some(lease) = guard.as_ref()
+            && lease.ticket != rejected
+            && lease.expires_at > now_secs().saturating_add(RENEW_BEFORE_EXPIRY_SECS)
+        {
+            return Ok(lease.ticket.clone());
+        }
+        let fresh = self.provider.issue().await?;
+        validate_ticket(&fresh.ticket)?;
+        let ticket = fresh.ticket.clone();
+        *guard = Some(fresh);
+        Ok(ticket)
+    }
+}
+
+fn validate_ticket(ticket: &str) -> Result<()> {
+    if !ticket.starts_with("qt_") || ticket.len() > 100 {
+        return Err(Failure::invalid(
+            "Tunnel ticket must start with qt_; copy it from the workbench",
+        ));
+    }
+    Ok(())
+}
 
 /// Build the WebSocket endpoint from the hosted Quarry address the user sees.
 pub fn tunnel_url(server: &str) -> Result<url::Url> {
@@ -88,8 +167,12 @@ async fn open(
     Ok(socket)
 }
 
-async fn bridge(url: url::Url, ticket: String, mut tcp: tokio::net::TcpStream) -> Result<()> {
-    let socket = open(&url, &ticket).await?;
+async fn bridge_socket(
+    socket: tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >,
+    mut tcp: tokio::net::TcpStream,
+) -> Result<()> {
     let _ = tcp.set_nodelay(true);
     let (mut reader, mut writer) = tcp.split();
     let (mut sink, mut stream) = socket.split();
@@ -132,13 +215,31 @@ async fn bridge(url: url::Url, ticket: String, mut tcp: tokio::net::TcpStream) -
     Ok(())
 }
 
+async fn bridge(url: url::Url, ticket: String, tcp: tokio::net::TcpStream) -> Result<()> {
+    let socket = open(&url, &ticket).await?;
+    bridge_socket(socket, tcp).await
+}
+
+async fn bridge_with_cache(
+    url: url::Url,
+    cache: Arc<TicketCache>,
+    tcp: tokio::net::TcpStream,
+) -> Result<()> {
+    let ticket = cache.current(now_secs()).await?;
+    let socket = match open(&url, &ticket).await {
+        Ok(ws) => ws,
+        Err(error) if error.status == 401 => {
+            let fresh = cache.refresh(&ticket).await?;
+            open(&url, &fresh).await?
+        }
+        Err(error) => return Err(error),
+    };
+    bridge_socket(socket, tcp).await
+}
+
 pub async fn connect(server: &str, ticket: &str, port: u16) -> Result<()> {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    if !ticket.starts_with("qt_") || ticket.len() > 100 {
-        return Err(Failure::invalid(
-            "Tunnel ticket must start with qt_; copy it from the workbench",
-        ));
-    }
+    validate_ticket(ticket)?;
     let url = tunnel_url(server)?;
     // Fail fast on a bad ticket or stopped database before listening.
     open(&url, ticket).await?.close(None).await.ok();
@@ -160,6 +261,50 @@ pub async fn connect(server: &str, ticket: &str, port: u16) -> Result<()> {
                 let ticket = ticket.to_owned();
                 tokio::spawn(async move {
                     if let Err(error) = bridge(url, ticket, tcp).await {
+                        eprintln!("Tunnel connection failed: {}", error.message);
+                    }
+                });
+            }
+            _ = tokio::signal::ctrl_c() => {
+                eprintln!("Tunnel stopped");
+                return Ok(());
+            }
+        }
+    }
+}
+
+/// Expose a YLab-managed Local on `127.0.0.1:<port>` with automatic ticket
+/// renewal when a ticket approaches expiry or is rejected with HTTP 401.
+pub async fn serve_with_provider(
+    server: &str,
+    provider: Arc<dyn TicketProvider>,
+    port: u16,
+    on_ready: Option<Box<dyn FnOnce(u16) -> Result<()> + Send>>,
+) -> Result<()> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let url = tunnel_url(server)?;
+    let cache = Arc::new(TicketCache::new(provider));
+    let initial = cache.current(now_secs()).await?;
+    open(&url, &initial).await?.close(None).await.ok();
+    let address = SocketAddr::from(([127, 0, 0, 1], port));
+    let listener = tokio::net::TcpListener::bind(address).await.map_err(|_| {
+        Failure::invalid(format!(
+            "Port {port} is already in use; pick another with --port"
+        ))
+    })?;
+    let bound_port = listener.local_addr()?.port();
+    if let Some(callback) = on_ready {
+        callback(bound_port)?;
+    }
+    eprintln!("YLab Local tunnel ready on 127.0.0.1:{bound_port} (Ctrl-C to stop)");
+    loop {
+        tokio::select! {
+            accepted = listener.accept() => {
+                let (tcp, _) = accepted?;
+                let url = url.clone();
+                let cache = cache.clone();
+                tokio::spawn(async move {
+                    if let Err(error) = bridge_with_cache(url, cache, tcp).await {
                         eprintln!("Tunnel connection failed: {}", error.message);
                     }
                 });
@@ -194,5 +339,41 @@ mod tests {
         assert!(tunnel_url("http://q.example.com").is_err());
         assert!(tunnel_url("https://u:p@q.example.com").is_err());
         assert!(tunnel_url("ftp://q.example.com").is_err());
+    }
+
+    #[tokio::test]
+    async fn ticket_cache_renews_before_expiry_and_on_rejection() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        struct FakeProvider {
+            calls: AtomicUsize,
+        }
+        #[async_trait]
+        impl TicketProvider for FakeProvider {
+            async fn issue(&self) -> Result<TicketLease> {
+                let n = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
+                Ok(TicketLease {
+                    ticket: format!("qt_lease_{n}"),
+                    expires_at: 2000 + (n as u64) * 3600,
+                })
+            }
+        }
+
+        let provider = Arc::new(FakeProvider {
+            calls: AtomicUsize::new(0),
+        });
+        let cache = TicketCache::new(provider.clone());
+        let first = cache.current(1000).await.unwrap();
+        assert_eq!(first, "qt_lease_1");
+        assert_eq!(cache.current(2000).await.unwrap(), "qt_lease_1");
+        assert_eq!(provider.calls.load(Ordering::SeqCst), 1);
+        // Approaching expiry triggers renewal.
+        let renewed = cache.current(5200).await.unwrap();
+        assert_eq!(renewed, "qt_lease_2");
+        assert_eq!(provider.calls.load(Ordering::SeqCst), 2);
+        // Explicit 401 refresh rotates immediately.
+        let rotated = cache.refresh("qt_lease_2").await.unwrap();
+        assert_eq!(rotated, "qt_lease_3");
+        assert_eq!(provider.calls.load(Ordering::SeqCst), 3);
     }
 }

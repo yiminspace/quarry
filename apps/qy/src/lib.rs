@@ -4,7 +4,7 @@ mod gui_launch;
 pub mod http;
 mod mcp;
 mod service;
-mod tunnel;
+pub mod tunnel;
 mod updater;
 mod verified_associations;
 use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand};

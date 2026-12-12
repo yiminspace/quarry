@@ -509,11 +509,14 @@ async fn get(state: &WebState, path: &str, q: &BTreeMap<String, String>) -> Resu
         "/api/version" => Ok(json!({"name":"Quarry","version":env!("CARGO_PKG_VERSION")})),
         "/api/connections" => {
             let local = host.connections().await?;
-            match &state.native {
-                Some(native) => Ok(native.connections(local).await),
-                None => Ok(local),
-            }
+            let mut merged = match &state.native {
+                Some(native) => native.connections(local).await,
+                None => local,
+            };
+            annotate_local_connections(host, &mut merged);
+            Ok(merged)
         }
+        "/api/local/config" => local_config_response(host),
         "/api/history"
             if state
                 .native
@@ -545,7 +548,9 @@ async fn get(state: &WebState, path: &str, q: &BTreeMap<String, String>) -> Resu
                 arg(q, "target"),
             )?;
             if path == "/api/conninfo" {
-                return host.info(&record, arg(q, "reveal") == Some("1"));
+                let mut info = host.info(&record, arg(q, "reveal") == Some("1"))?;
+                annotate_local_conninfo(host, &record, &mut info);
+                return Ok(info);
             }
             if path != "/api/inspect" {
                 return metadata(state, path, q, &record).await;
@@ -787,6 +792,14 @@ async fn post(state: &WebState, path: &str, body: Value) -> Result<Value> {
                 .await
                 .unwrap_or(json!({"reason":"metadata_unavailable"})))
         }
+        "/api/local/config" => {
+            let config = quarry_runtime::RuntimeConfig::load(&host.config_path)?;
+            let patch: quarry_runtime::LocalSettingsPatch = serde_json::from_value(body)
+                .map_err(|_| Failure::invalid("Invalid local configuration payload"))?;
+            config.set_local_settings(&patch)?;
+            host.cache.clear();
+            local_config_response(host)
+        }
         "/api/local/up" => host.local_up(req(&body, "db")?).await,
         "/api/local/sync" => {
             let result = host
@@ -904,6 +917,220 @@ async fn metadata(
     host.cache.put(&key, &identity, &value);
     Ok(value)
 }
+struct LocalRuntimeSnapshot {
+    settings: quarry_runtime::LocalSettings,
+    active_backend: String,
+    fallback_reason: Option<String>,
+    postgres_reachable: bool,
+    postgres_backend: String,
+    redis_reachable: bool,
+    redis_backend: String,
+    redis_databases: u16,
+    neptune_reachable: bool,
+}
+
+fn tcp_loopback_open(port: u16) -> bool {
+    std::net::TcpStream::connect_timeout(
+        &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+        Duration::from_millis(120),
+    )
+    .is_ok()
+}
+
+fn pid_alive(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        // SAFETY: kill with signal 0 only probes process existence.
+        unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
+fn read_workbench_local_deps() -> Option<Value> {
+    let dir = std::env::var_os("RUNTIME_WORKBENCH_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .map(|home| std::path::PathBuf::from(home).join(".config/runtime-workbench"))
+        })?;
+    let bytes = std::fs::read(dir.join("local-deps.json")).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn local_runtime_snapshot(host: &Host) -> Result<LocalRuntimeSnapshot> {
+    let config = quarry_runtime::RuntimeConfig::load(&host.config_path)?;
+    let settings = config.local_settings;
+    let pg_up = tcp_loopback_open(settings.postgres_port);
+    let redis_up = tcp_loopback_open(settings.redis_port);
+    let neptune_up = tcp_loopback_open(settings.neptune_port);
+    let deps = read_workbench_local_deps();
+
+    let engine_backend = |engine: &str, up: bool| -> String {
+        if !up {
+            return "stopped".into();
+        }
+        if let Some(ref d) = deps {
+            let declared = d
+                .get(format!("{engine}_backend"))
+                .and_then(Value::as_str)
+                .or_else(|| d.get("backend").and_then(Value::as_str));
+            if declared == Some("ylab") {
+                let pid = d
+                    .get("tunnel_pids")
+                    .and_then(|pids| pids.get(engine))
+                    .and_then(Value::as_u64)
+                    .and_then(|v| u32::try_from(v).ok());
+                if pid.is_none_or(pid_alive) {
+                    return "ylab".into();
+                }
+            }
+        }
+        "docker".into()
+    };
+
+    let postgres_backend = engine_backend("postgres", pg_up);
+    let redis_backend = engine_backend("redis", redis_up);
+    let active_backend = if postgres_backend == "ylab" || redis_backend == "ylab" {
+        "ylab".into()
+    } else if postgres_backend == "docker" || redis_backend == "docker" {
+        "docker".into()
+    } else {
+        "stopped".into()
+    };
+    let redis_databases = deps
+        .as_ref()
+        .and_then(|d| d.get("redis_databases").and_then(Value::as_u64))
+        .and_then(|n| u16::try_from(n).ok())
+        .unwrap_or(settings.redis_databases);
+    let fallback_reason = deps
+        .as_ref()
+        .and_then(|d| d.get("fallback_reason").and_then(Value::as_str))
+        .map(String::from);
+
+    Ok(LocalRuntimeSnapshot {
+        settings,
+        active_backend,
+        fallback_reason,
+        postgres_reachable: pg_up,
+        postgres_backend,
+        redis_reachable: redis_up,
+        redis_backend,
+        redis_databases,
+        neptune_reachable: neptune_up,
+    })
+}
+
+fn local_config_response(host: &Host) -> Result<Value> {
+    let snap = local_runtime_snapshot(host)?;
+    Ok(json!({
+        "config": snap.settings,
+        "runtime": {
+            "activeBackend": snap.active_backend,
+            "fallbackReason": snap.fallback_reason,
+            "postgres": {
+                "reachable": snap.postgres_reachable,
+                "backend": snap.postgres_backend,
+                "port": snap.settings.postgres_port,
+            },
+            "redis": {
+                "reachable": snap.redis_reachable,
+                "backend": snap.redis_backend,
+                "port": snap.settings.redis_port,
+                "databases": snap.redis_databases,
+            },
+            "neptune": {
+                "reachable": snap.neptune_reachable,
+                "backend": if snap.neptune_reachable { "native" } else { "stopped" },
+                "port": snap.settings.neptune_port,
+            },
+        },
+        "configPath": host.config_path.display().to_string(),
+    }))
+}
+
+fn annotate_local_connections(host: &Host, payload: &mut Value) {
+    let Ok(snap) = local_runtime_snapshot(host) else {
+        return;
+    };
+    let Some(groups) = payload.get_mut("groups").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for group in groups {
+        let Some(items) = group.get_mut("items").and_then(Value::as_array_mut) else {
+            continue;
+        };
+        for item in items {
+            let Some(envs) = item.get_mut("envs").and_then(Value::as_array_mut) else {
+                continue;
+            };
+            for env in envs {
+                if env.get("source").and_then(Value::as_str) == Some("cloud") {
+                    continue;
+                }
+                if env.get("env").and_then(Value::as_str) != Some("local") {
+                    continue;
+                }
+                let engine = env.get("engine").and_then(Value::as_str).unwrap_or("");
+                let backend = match engine {
+                    "postgres" => Some(snap.postgres_backend.as_str()),
+                    "redis" => Some(snap.redis_backend.as_str()),
+                    "neptune" => Some(if snap.neptune_reachable {
+                        "native"
+                    } else {
+                        "stopped"
+                    }),
+                    _ => None,
+                };
+                if let Some(b) = backend {
+                    env["localBackend"] = json!(b);
+                    env["localMode"] = json!(snap.settings.mode);
+                }
+            }
+        }
+    }
+}
+
+fn annotate_local_conninfo(
+    host: &Host,
+    record: &quarry_runtime::ConnectionRecord,
+    info: &mut Value,
+) {
+    if record.env != "local" {
+        return;
+    }
+    let Ok(snap) = local_runtime_snapshot(host) else {
+        return;
+    };
+    let engine = info
+        .get("engine")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
+    let backend = match engine.as_str() {
+        "postgres" => Some(snap.postgres_backend.as_str()),
+        "redis" => Some(snap.redis_backend.as_str()),
+        "neptune" => Some(if snap.neptune_reachable {
+            "native"
+        } else {
+            "stopped"
+        }),
+        _ => None,
+    };
+    if let Some(b) = backend {
+        info["localBackend"] = json!(b);
+        info["localMode"] = json!(snap.settings.mode);
+    }
+    if engine == "redis" {
+        info["redisDatabases"] = json!(snap.redis_databases);
+    }
+}
+
 fn query_id(q: &quarry_runtime::SavedQuery) -> String {
     fn ascii(value: &str) -> String {
         let value = serde_json::to_string(value).expect("JSON string");

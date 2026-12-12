@@ -44,6 +44,8 @@ pub struct CloudLocalOptions {
     pub images: Vec<String>,
     #[serde(default = "ticket_hours")]
     pub ticket_hours: u64,
+    #[serde(default = "default_redis_databases")]
+    pub redis_databases: u16,
 }
 fn publish_ip() -> String {
     "0.0.0.0".into()
@@ -56,6 +58,9 @@ fn max_per_user() -> usize {
 }
 fn ticket_hours() -> u64 {
     12
+}
+fn default_redis_databases() -> u16 {
+    quarry_runtime::DEFAULT_REDIS_DATABASES
 }
 const DEFAULT_IMAGES: &[&str] = &[
     "postgres:",
@@ -78,6 +83,11 @@ impl CloudLocalOptions {
         }
         if self.ticket_hours == 0 || self.ticket_hours > 24 * 30 {
             return Err("cloud_local.ticket_hours must be between 1 and 720".into());
+        }
+        if !(quarry_runtime::MIN_REDIS_DATABASES..=quarry_runtime::MAX_REDIS_DATABASES)
+            .contains(&self.redis_databases)
+        {
+            return Err("cloud_local.redis_databases must be between 16 and 256".into());
         }
         if self
             .images
@@ -241,7 +251,9 @@ impl CloudLocals {
         manager.state_dir = base.join("state");
         // Each Local has its own Docker network and password, so a container
         // cannot reach or log in to another owner's database.
-        Ok(manager.with_isolation(local_secret(&base)?)?)
+        Ok(manager
+            .with_redis_databases(self.options.redis_databases)?
+            .with_isolation(local_secret(&base)?)?)
     }
     fn resource_id(owner: &str, key: &str) -> String {
         format!("cloud:{}", &hash(&format!("{owner}:{key}"))[..24])
@@ -344,7 +356,9 @@ impl CloudLocals {
             let engine = local.record.spec()?.engine;
             let _lock = lock(self.user_dir(owner).join("lifecycle.lock")).await?;
             local.manager.up(engine.as_str(), None, None).await?;
-            return Ok(json!({"created":false,"started":true,"resources":self.resources(owner)?}));
+            return Ok(
+                json!({"created":false,"started":true,"resourceId":id,"resources":self.resources(owner)?}),
+            );
         }
         let engine = b["engine"]
             .as_str()
@@ -437,7 +451,9 @@ impl CloudLocals {
             }
             let local = self.resolve(owner, &id)?;
             local.manager.up(engine, None, None).await?;
-            return Ok(json!({"created":false,"started":true,"resources":self.resources(owner)?}));
+            return Ok(
+                json!({"created":false,"started":true,"resourceId":id,"resources":self.resources(owner)?}),
+            );
         }
         if self.owned(owner)?.len() >= self.options.max_per_user {
             return Err(failure(
@@ -446,8 +462,29 @@ impl CloudLocals {
                 "Cloud Local limit reached; delete one before creating another",
             ));
         }
-        let manager = self.manager(owner, &namespace)?;
+        let requested_dbs = match b.get("databases").and_then(Value::as_u64) {
+            Some(raw) => {
+                let dbs = u16::try_from(raw)
+                    .map_err(|_| failure(400, "invalid", "databases must be between 16 and 256"))?;
+                if !(quarry_runtime::MIN_REDIS_DATABASES..=quarry_runtime::MAX_REDIS_DATABASES)
+                    .contains(&dbs)
+                {
+                    return Err(failure(
+                        400,
+                        "invalid",
+                        "databases must be between 16 and 256",
+                    ));
+                }
+                Some(dbs)
+            }
+            None => None,
+        };
+        let mut manager = self.manager(owner, &namespace)?;
+        if let Some(dbs) = requested_dbs {
+            manager = manager.with_redis_databases(dbs)?;
+        }
         let port = self.allocate_port(&namespace).await?;
+        let mut created_id = String::new();
         let result = async {
             manager.up(engine, image, Some(port)).await?;
             let catalog = self.catalog(owner)?;
@@ -458,6 +495,12 @@ impl CloudLocals {
             c.extra.insert("cloud_owner".into(), owner.into());
             c.extra
                 .insert("cloud_namespace".into(), namespace.clone().into());
+            if engine == "redis" {
+                c.extra.insert(
+                    "local_redis_databases".into(),
+                    i64::from(requested_dbs.unwrap_or(self.options.redis_databases)).into(),
+                );
+            }
             c.extra.insert(
                 "platform_db".into(),
                 source
@@ -474,6 +517,7 @@ impl CloudLocals {
             if let Some((id, _, _, _)) = source {
                 c.extra.insert("platform_resource_id".into(), id.into());
             }
+            created_id = Self::resource_id(owner, &c.key);
             catalog.put_connection(&workspace, &c, true)?;
             Ok::<_, quarry_service::Failure>(())
         }
@@ -484,7 +528,7 @@ impl CloudLocals {
             return Err(error);
         }
         self.service.cache.clear();
-        Ok(json!({"created":true,"resources":self.resources(owner)?}))
+        Ok(json!({"created":true,"resourceId":created_id,"resources":self.resources(owner)?}))
     }
     pub async fn stop(&self, p: &Principal, b: &Value) -> Result<Value> {
         let id = b["resourceId"]
