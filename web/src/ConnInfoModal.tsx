@@ -162,6 +162,7 @@ export default function ConnInfoModal({ db, env, cloud, onClose, onAfterLocalUp,
                             : t("local_backend_stopped"),
                     )}
                   {info.localMode && row(t("ci_local_mode"), t(`local_cfg_mode_${info.localMode}`))}
+                  {info.ylabInstance && row(t("ci_ylab_instance"), info.ylabInstance)}
                   {info.redisDatabases && row(t("ci_redis_slots"), `${info.redisDatabases} databases`)}
                   {row("host", info.host)}
                   {row("port", info.port)}

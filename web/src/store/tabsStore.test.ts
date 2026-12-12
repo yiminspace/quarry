@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { QueryResult } from "../api";
 import { t } from "../i18n";
+import { useConnStore } from "./connStore";
 import {
   MAX_PERSISTED_RESULT_BYTES,
   parseMainTable,
@@ -95,6 +96,41 @@ describe("tabTitle", () => {
 
   it("falls back to db@env when there is no SQL", () => {
     expect(tabTitle(tab({ sql: "  ", db: "shop", env: "prod" }))).toBe("shop@prod");
+  });
+
+  it("uses readable database label and short provider name for opaque cloud-db tabs", () => {
+    useConnStore.setState({
+      groups: [
+        {
+          group: "cloud-group:1",
+          ws: null,
+          items: [
+            {
+              db: "cloud-db:36375ce7ef5632",
+              label: "matrix_runtime",
+              is_env_set: true,
+              engine: "postgres",
+              envs: [
+                {
+                  env: "cloud:f:abc",
+                  display_env: "local",
+                  source: "cloud",
+                  key: "f:abc",
+                  engine: "postgres",
+                  region: null,
+                  ssh: false,
+                  proxied: false,
+                  providerLabel: "YLab · https://console.yiminlab.site/ · production",
+                  providerShortLabel: "YLab",
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(tabTitle(tab({ sql: "", db: "cloud-db:36375ce7ef5632", env: "cloud:f:abc" }))).toBe("matrix_runtime@local · YLab");
+    useConnStore.setState({ groups: [] });
   });
 
   it("falls back to the new-query placeholder with neither SQL nor a connection", () => {

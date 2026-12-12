@@ -37,7 +37,7 @@ import SqlAssistant from "./SqlAssistant";
 import { useSqlAssistant } from "./useSqlAssistant";
 import { getConversation } from "./assistantApi";
 import RunControls from "./RunControls";
-import { ambiguousConnection, cloudRouteVisible, connectionEnvLabel, connectionTargetId, defaultEnvFor, displayConnectionEnvironment, federatedRoute, localTargetRoute, needsLocalTargetChoice, useConnStore } from "./store/connStore";
+import { ambiguousConnection, cloudRouteVisible, connectionEnvLabel, connectionTargetId, defaultEnvFor, displayConnectionEnvironment, federatedRoute, localTargetRoute, needsLocalTargetChoice, shortProviderLabel, useConnStore } from "./store/connStore";
 import {
   isResultSnapshotPersistable,
   mostRecent,
@@ -1491,7 +1491,7 @@ export default function ResultWorkbench() {
                             ☁
                           </span>
                         )}
-                        {e.source === "cloud" && <span className="cloud-source-badge">{e.providerLabel ?? t("cloud_source")}</span>}
+                        {e.source === "cloud" && <span className="cloud-source-badge">{e.providerShortLabel ?? shortProviderLabel(e.providerLabel) ?? t("cloud_source")}</span>}
                         {e.proxied && (
                           <span
                             className="vg-proxy-badge proxy-badge"

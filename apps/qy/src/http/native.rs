@@ -819,7 +819,7 @@ impl CloudResource {
             provider.label, provider.origin, provider.profile
         );
         let mut entry = json!({"env":route_key(&self.id),"display_env":self.env,"source":"cloud","key":self.id,"resourceId":self.id,
-            "targetId":self.id,"providerLabel":provider_label,
+            "targetId":self.id,"providerLabel":provider_label,"providerShortLabel":provider.label,
             "sourceStatus":self.status,"engine":self.engine,"production":self.production,"region":null,"ssh":false,"proxied":false});
         if let Some(association) = &self.association {
             for group in groups.iter_mut() {

@@ -131,13 +131,30 @@ export function defaultEnvFor(item: ConnItem): string | null {
   return (preferred ?? candidates[0])?.env ?? null;
 }
 
+/** Extract the short provider name (e.g. "YLab") from a full federated label
+ * like "YLab · https://console.yiminlab.site/ · production". */
+export function shortProviderLabel(label: string | undefined | null): string | null {
+  if (!label) return null;
+  const head = label.split(" · ")[0]?.trim();
+  return head || label;
+}
+
+/** Resolve the human-readable database label for a logical db or opaque cloud-db id. */
+export function displayDatabaseName(db: string): string {
+  const item = useConnStore.getState().groups.flatMap((group) => group.items).find((entry) => entry.db === db);
+  return item?.label || db;
+}
+
 /** Keep route IDs in tab/request state and show the environment name to users. */
 export function displayConnectionEnvironment(db: string, env: string | null): string {
   if (env?.startsWith("cloud:") || localTargetRoute(env)) {
     const state = useConnStore.getState();
     const entry = state.groups.flatMap((group) => group.items)
       .find((item) => item.db === db)?.envs.find((entry) => entry.env === env);
-    if (entry?.source === "cloud") return `${connectionEnvLabel(entry)} · ${entry.providerLabel ?? t("cloud_source")}`;
+    if (entry?.source === "cloud") {
+      const provider = entry.providerShortLabel ?? shortProviderLabel(entry.providerLabel) ?? t("cloud_source");
+      return `${connectionEnvLabel(entry)} · ${provider}`;
+    }
     if (entry?.workspaceLabel) return connectionEnvLabel(entry);
     if (!entry && state.cloudStatus) return t("cloud_target_unavailable");
   }

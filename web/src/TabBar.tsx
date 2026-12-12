@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { t } from "./i18n";
-import { cloudRouteVisible, displayConnectionEnvironment, useConnStore } from "./store/connStore";
+import { cloudRouteVisible, displayConnectionEnvironment, displayDatabaseName, useConnStore } from "./store/connStore";
 import { sameTabGroup, tabTitle, useTabsStore, type Tab } from "./store/tabsStore";
 
 export type TabBarProps = {
@@ -151,7 +151,7 @@ export default function TabBar({ onSwitch, onClose, isProduction = false, contex
               stripRef.current?.querySelector<HTMLElement>(`[data-i="${index}"]`)?.focus();
             }
           }}
-          title={`${tabTitle(tab)} · ${tab.db ?? ""}${tab.env ? `@${displayConnectionEnvironment(tab.db || "", tab.env)}` : ""}\n${tab.sql.slice(0, 300)}`}
+          title={`${tabTitle(tab)} · ${tab.db ? displayDatabaseName(tab.db) : ""}${tab.env ? `@${displayConnectionEnvironment(tab.db || "", tab.env)}` : ""}\n${tab.sql.slice(0, 300)}`}
           draggable
           onClick={() => {
             if (renamingId === tab.id) return;

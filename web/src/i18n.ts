@@ -323,6 +323,7 @@ const I18N: Record<string, Record<string, string>> = {
     ci_local_backend: "local backend",
     ci_local_mode: "backend policy",
     ci_redis_slots: "redis slots",
+    ci_ylab_instance: "ylab instance",
   },
   zh: {
     image_preview: "图片预览",
@@ -639,6 +640,7 @@ const I18N: Record<string, Record<string, string>> = {
     ci_local_backend: "运行后端",
     ci_local_mode: "后端策略",
     ci_redis_slots: "Redis 槽位",
+    ci_ylab_instance: "YLab 实例",
   },
 };
 

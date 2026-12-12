@@ -1098,7 +1098,9 @@ fn annotate_local_connections(host: &Host, payload: &mut Value) {
     let Some(groups) = payload.get_mut("groups").and_then(Value::as_array_mut) else {
         return;
     };
-    for group in groups {
+    let mut has_local_pg = false;
+    let mut has_local_redis = false;
+    for group in groups.iter_mut() {
         let Some(items) = group.get_mut("items").and_then(Value::as_array_mut) else {
             continue;
         };
@@ -1121,8 +1123,14 @@ fn annotate_local_connections(host: &Host, payload: &mut Value) {
                 }
                 let engine = env.get("engine").and_then(Value::as_str).unwrap_or("");
                 let backend = match engine {
-                    "postgres" => Some(snap.postgres_backend.as_str()),
-                    "redis" => Some(snap.redis_backend.as_str()),
+                    "postgres" => {
+                        has_local_pg = true;
+                        Some(snap.postgres_backend.as_str())
+                    }
+                    "redis" => {
+                        has_local_redis = true;
+                        Some(snap.redis_backend.as_str())
+                    }
                     "neptune" => Some(if snap.neptune_reachable {
                         "native"
                     } else {
@@ -1137,6 +1145,70 @@ fn annotate_local_connections(host: &Host, payload: &mut Value) {
             }
         }
     }
+    if snap.settings.mode != "docker" && (has_local_pg || has_local_redis) {
+        fold_claimed_cloud_local_groups(
+            groups,
+            has_local_pg.then_some(snap.settings.ylab_postgres.as_str()),
+            has_local_redis.then_some(snap.settings.ylab_redis.as_str()),
+        );
+    }
+}
+
+/// Remove unassociated `cloud-local` federated sidebar entries that are already
+/// claimed by `[local]` (`ylab_postgres` / `ylab_redis`), so they do not appear
+/// twice alongside the local workspace's `local ☁` entries.
+fn fold_claimed_cloud_local_groups(
+    groups: &mut Vec<Value>,
+    claimed_pg: Option<&str>,
+    claimed_redis: Option<&str>,
+) {
+    for group in groups.iter_mut() {
+        let is_cloud_group = group.get("ws").is_none_or(Value::is_null);
+        if !is_cloud_group {
+            continue;
+        }
+        let Some(items) = group.get_mut("items").and_then(Value::as_array_mut) else {
+            continue;
+        };
+        items.retain(|item| {
+            let label = item
+                .get("label")
+                .and_then(Value::as_str)
+                .or_else(|| item.get("db").and_then(Value::as_str))
+                .unwrap_or("");
+            let engine = item.get("engine").and_then(Value::as_str).unwrap_or("");
+            let claimed = match engine {
+                "postgres" => claimed_pg == Some(label),
+                "redis" => claimed_redis == Some(label),
+                _ => false,
+            };
+            if !claimed {
+                return true;
+            }
+            let all_unassociated_cloud_local = item
+                .get("envs")
+                .and_then(Value::as_array)
+                .is_some_and(|envs| {
+                    !envs.is_empty()
+                        && envs.iter().all(|env| {
+                            env.get("source").and_then(Value::as_str) == Some("cloud")
+                                && env.get("display_env").and_then(Value::as_str) == Some("local")
+                                && env.get("associatedTargetId").is_none()
+                        })
+                });
+            !all_unassociated_cloud_local
+        });
+    }
+    groups.retain(|group| {
+        let is_cloud_group = group.get("ws").is_none_or(Value::is_null);
+        if !is_cloud_group {
+            return true;
+        }
+        group
+            .get("items")
+            .and_then(Value::as_array)
+            .is_some_and(|items| !items.is_empty())
+    });
 }
 
 fn record_targets_managed_port(
@@ -1191,6 +1263,13 @@ fn annotate_local_conninfo(
     if let Some(b) = backend {
         info["localBackend"] = json!(b);
         info["localMode"] = json!(snap.settings.mode);
+        if b == "ylab" {
+            match engine.as_str() {
+                "postgres" => info["ylabInstance"] = json!(snap.settings.ylab_postgres),
+                "redis" => info["ylabInstance"] = json!(snap.settings.ylab_redis),
+                _ => {}
+            }
+        }
     }
     if engine == "redis" {
         info["redisDatabases"] = json!(snap.redis_databases);
@@ -1850,5 +1929,53 @@ mod native_http_tests {
                 .0,
             200
         );
+    }
+
+    #[test]
+    fn fold_claimed_cloud_local_groups_hides_only_claimed_entries() {
+        let mut groups = vec![
+            json!({
+                "group": "brain",
+                "ws": "/Users/test/.config/quarry/brain",
+                "items": [
+                    {"db": "matrix_runtime", "engine": "postgres", "envs": [{"env": "local", "engine": "postgres"}]}
+                ]
+            }),
+            json!({
+                "group": "cloud-group:abc",
+                "label": "cloud-local · YLab · https://console.yiminlab.site/ · production",
+                "ws": null,
+                "items": [
+                    {
+                        "db": "cloud-db:111",
+                        "label": "matrix_runtime",
+                        "engine": "postgres",
+                        "envs": [{"env": "cloud:f:1", "display_env": "local", "source": "cloud", "engine": "postgres"}]
+                    },
+                    {
+                        "db": "cloud-db:222",
+                        "label": "runtime_redis",
+                        "engine": "redis",
+                        "envs": [{"env": "cloud:f:2", "display_env": "local", "source": "cloud", "engine": "redis"}]
+                    },
+                    {
+                        "db": "cloud-db:333",
+                        "label": "scratch_pg",
+                        "engine": "postgres",
+                        "envs": [{"env": "cloud:f:3", "display_env": "local", "source": "cloud", "engine": "postgres"}]
+                    }
+                ]
+            }),
+        ];
+        fold_claimed_cloud_local_groups(&mut groups, Some("matrix_runtime"), Some("runtime_redis"));
+        assert_eq!(groups.len(), 2);
+        let remaining = groups[1]["items"].as_array().unwrap();
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0]["label"], "scratch_pg");
+
+        // When the last remaining cloud-local item is also claimed, the empty cloud group is removed.
+        fold_claimed_cloud_local_groups(&mut groups, Some("scratch_pg"), None);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0]["group"], "brain");
     }
 }
