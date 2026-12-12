@@ -130,27 +130,32 @@ impl RuntimeConfig {
             if let Some(mode) = table.get("mode").and_then(toml::Value::as_str) {
                 settings.mode = normalize_local_mode(mode)?;
             }
-            if let Some(p) = config.local.get("postgres_port").copied()
-                && p > 0
-            {
-                settings.postgres_port = p;
-            }
-            if let Some(p) = config.local.get("redis_port").copied()
-                && p > 0
-            {
-                settings.redis_port = p;
-            }
-            if let Some(p) = config.local.get("neptune_port").copied()
-                && p > 0
-            {
-                settings.neptune_port = p;
-            }
-            if let Some(dbs) = config.local.get("redis_databases").copied() {
-                if !(MIN_REDIS_DATABASES..=MAX_REDIS_DATABASES).contains(&dbs) {
-                    return Err(RuntimeError::Invalid(format!(
-                        "redis_databases must be between {MIN_REDIS_DATABASES} and {MAX_REDIS_DATABASES}"
-                    )));
+            for (key, target) in [
+                ("postgres_port", &mut settings.postgres_port),
+                ("redis_port", &mut settings.redis_port),
+                ("neptune_port", &mut settings.neptune_port),
+            ] {
+                if let Some(val) = table.get(key) {
+                    let port = val
+                        .as_integer()
+                        .and_then(|n| u16::try_from(n).ok())
+                        .filter(|p| *p > 0)
+                        .ok_or_else(|| {
+                            RuntimeError::Invalid(format!("{key} must be an integer 1-65535"))
+                        })?;
+                    *target = port;
                 }
+            }
+            if let Some(val) = table.get("redis_databases") {
+                let dbs = val
+                    .as_integer()
+                    .and_then(|n| u16::try_from(n).ok())
+                    .filter(|d| (MIN_REDIS_DATABASES..=MAX_REDIS_DATABASES).contains(d))
+                    .ok_or_else(|| {
+                        RuntimeError::Invalid(format!(
+                            "redis_databases must be between {MIN_REDIS_DATABASES} and {MAX_REDIS_DATABASES}"
+                        ))
+                    })?;
                 settings.redis_databases = dbs;
             }
             if let Some(name) = table.get("ylab_postgres").and_then(toml::Value::as_str) {

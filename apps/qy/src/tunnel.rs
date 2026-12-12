@@ -256,7 +256,14 @@ pub async fn connect(server: &str, ticket: &str, port: u16) -> Result<()> {
     loop {
         tokio::select! {
             accepted = listener.accept() => {
-                let (tcp, _) = accepted?;
+                let (tcp, _) = match accepted {
+                    Ok(pair) => pair,
+                    Err(error) => {
+                        eprintln!("Tunnel accept error (continuing): {error}");
+                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                        continue;
+                    }
+                };
                 let url = url.clone();
                 let ticket = ticket.to_owned();
                 tokio::spawn(async move {
@@ -300,7 +307,14 @@ pub async fn serve_with_provider(
     loop {
         tokio::select! {
             accepted = listener.accept() => {
-                let (tcp, _) = accepted?;
+                let (tcp, _) = match accepted {
+                    Ok(pair) => pair,
+                    Err(error) => {
+                        eprintln!("Tunnel accept error (continuing): {error}");
+                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                        continue;
+                    }
+                };
                 let url = url.clone();
                 let cache = cache.clone();
                 tokio::spawn(async move {

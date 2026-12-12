@@ -1468,9 +1468,9 @@ export default function ResultWorkbench() {
                         title={
                           e.providerLabel
                             ? `${e.providerLabel}${e.sourceStatus ? ` · ${t(`cloud_${e.sourceStatus}`)}` : ""}`
-                            : e.env === "local" && e.localBackend === "ylab"
+                            : (e.display_env ?? e.env) === "local" && e.localBackend === "ylab"
                               ? t("local_badge_ylab_title")
-                              : e.env === "local" && e.localBackend === "docker"
+                              : (e.display_env ?? e.env) === "local" && e.localBackend === "docker"
                                 ? t("local_badge_docker_title")
                                 : undefined
                         }
@@ -1482,7 +1482,7 @@ export default function ResultWorkbench() {
                         }}
                       >
                         {connectionEnvLabel(e)}
-                        {e.source !== "cloud" && e.env === "local" && (e.localBackend === "ylab" || (e.localBackend === "stopped" && e.localMode === "ylab")) && (
+                        {e.source !== "cloud" && (e.display_env ?? e.env) === "local" && (e.localBackend === "ylab" || (e.localBackend === "stopped" && e.localMode === "ylab")) && (
                           <span
                             className="local-backend-badge"
                             data-testid="local-ylab-badge"

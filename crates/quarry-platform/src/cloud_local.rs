@@ -286,7 +286,19 @@ impl CloudLocals {
             .and_then(toml_string)
             .ok_or_else(|| failure(403, "forbidden", "Cloud Local has no owner namespace"))?
             .to_owned();
-        let manager = self.manager(owner, &namespace)?;
+        let mut manager = self.manager(owner, &namespace)?;
+        if let Some(dbs) = record
+            .extra
+            .get("local_redis_databases")
+            .and_then(toml::Value::as_integer)
+            .and_then(|n| u16::try_from(n).ok())
+            .filter(|n| {
+                (quarry_runtime::MIN_REDIS_DATABASES..=quarry_runtime::MAX_REDIS_DATABASES)
+                    .contains(n)
+            })
+        {
+            manager = manager.with_redis_databases(dbs)?;
+        }
         let host = url::Url::parse(&record.url)
             .ok()
             .and_then(|u| u.host_str().map(String::from))
@@ -421,6 +433,26 @@ impl CloudLocals {
                 "This image is not allowed for cloud Local",
             ));
         }
+        let requested_dbs = match b.get("databases") {
+            None | Some(Value::Null) => None,
+            Some(val) => {
+                let raw = val.as_u64().ok_or_else(|| {
+                    failure(400, "invalid", "databases must be an integer 16-256")
+                })?;
+                let dbs = u16::try_from(raw)
+                    .map_err(|_| failure(400, "invalid", "databases must be between 16 and 256"))?;
+                if !(quarry_runtime::MIN_REDIS_DATABASES..=quarry_runtime::MAX_REDIS_DATABASES)
+                    .contains(&dbs)
+                {
+                    return Err(failure(
+                        400,
+                        "invalid",
+                        "databases must be between 16 and 256",
+                    ));
+                }
+                Some(dbs)
+            }
+        };
         let user = self.user_dir(owner);
         private_dir(&user)?;
         let _lock = lock(user.join("lifecycle.lock")).await?;
@@ -462,23 +494,6 @@ impl CloudLocals {
                 "Cloud Local limit reached; delete one before creating another",
             ));
         }
-        let requested_dbs = match b.get("databases").and_then(Value::as_u64) {
-            Some(raw) => {
-                let dbs = u16::try_from(raw)
-                    .map_err(|_| failure(400, "invalid", "databases must be between 16 and 256"))?;
-                if !(quarry_runtime::MIN_REDIS_DATABASES..=quarry_runtime::MAX_REDIS_DATABASES)
-                    .contains(&dbs)
-                {
-                    return Err(failure(
-                        400,
-                        "invalid",
-                        "databases must be between 16 and 256",
-                    ));
-                }
-                Some(dbs)
-            }
-            None => None,
-        };
         let mut manager = self.manager(owner, &namespace)?;
         if let Some(dbs) = requested_dbs {
             manager = manager.with_redis_databases(dbs)?;

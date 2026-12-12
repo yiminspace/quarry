@@ -943,8 +943,8 @@ fn pid_alive(pid: u32) -> bool {
     }
     #[cfg(unix)]
     {
-        // SAFETY: kill with signal 0 only probes process existence.
-        unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
+        // SAFETY: kill with signal 0 only probes process existence for a valid positive pid_t.
+        libc::pid_t::try_from(pid).is_ok_and(|p| p > 0 && unsafe { libc::kill(p, 0) == 0 })
     }
     #[cfg(not(unix))]
     {
@@ -963,39 +963,73 @@ fn read_workbench_local_deps() -> Option<Value> {
     serde_json::from_slice(&bytes).ok()
 }
 
-fn local_runtime_snapshot(host: &Host) -> Result<LocalRuntimeSnapshot> {
+fn is_active_ylab_tunnel(deps: Option<&Value>, engine: &str, expected_port: u16) -> bool {
+    let Some(d) = deps else {
+        return false;
+    };
+    let declared = d
+        .get(format!("{engine}_backend"))
+        .and_then(Value::as_str)
+        .or_else(|| d.get("backend").and_then(Value::as_str));
+    if declared != Some("ylab") {
+        return false;
+    }
+    if d.get(format!("{engine}_port"))
+        .and_then(Value::as_u64)
+        .and_then(|p| u16::try_from(p).ok())
+        != Some(expected_port)
+    {
+        return false;
+    }
+    d.get("tunnel_pids")
+        .and_then(|pids| pids.get(engine))
+        .and_then(Value::as_u64)
+        .and_then(|v| u32::try_from(v).ok())
+        .is_some_and(pid_alive)
+}
+
+fn local_runtime_snapshot(host: &Host, probe_ports: bool) -> Result<LocalRuntimeSnapshot> {
     let config = quarry_runtime::RuntimeConfig::load(&host.config_path)?;
     let settings = config.local_settings;
-    let pg_up = tcp_loopback_open(settings.postgres_port);
-    let redis_up = tcp_loopback_open(settings.redis_port);
-    let neptune_up = tcp_loopback_open(settings.neptune_port);
     let deps = read_workbench_local_deps();
 
-    let engine_backend = |engine: &str, up: bool| -> String {
-        if !up {
-            return "stopped".into();
+    let resolve_engine = |engine: &str, port: u16| -> (bool, String) {
+        if is_active_ylab_tunnel(deps.as_ref(), engine, port) {
+            // Avoid opening throwaway TCP connections to an active YLab tunnel
+            // during frequent GUI polling (which would trigger upstream WS dials).
+            return (true, "ylab".into());
         }
-        if let Some(ref d) = deps {
-            let declared = d
-                .get(format!("{engine}_backend"))
-                .and_then(Value::as_str)
-                .or_else(|| d.get("backend").and_then(Value::as_str));
-            if declared == Some("ylab") {
-                let pid = d
-                    .get("tunnel_pids")
-                    .and_then(|pids| pids.get(engine))
-                    .and_then(Value::as_u64)
-                    .and_then(|v| u32::try_from(v).ok());
-                if pid.is_none_or(pid_alive) {
-                    return "ylab".into();
-                }
-            }
+        if !probe_ports {
+            let declared_docker = deps.as_ref().is_some_and(|d| {
+                (d.get(format!("{engine}_backend"))
+                    .and_then(Value::as_str)
+                    .or_else(|| d.get("backend").and_then(Value::as_str))
+                    == Some("docker"))
+                    && d.get(format!("{engine}_port"))
+                        .and_then(Value::as_u64)
+                        .and_then(|p| u16::try_from(p).ok())
+                        == Some(port)
+            });
+            return if declared_docker {
+                (true, "docker".into())
+            } else {
+                (false, "stopped".into())
+            };
         }
-        "docker".into()
+        if tcp_loopback_open(port) {
+            (true, "docker".into())
+        } else {
+            (false, "stopped".into())
+        }
     };
 
-    let postgres_backend = engine_backend("postgres", pg_up);
-    let redis_backend = engine_backend("redis", redis_up);
+    let (pg_up, postgres_backend) = resolve_engine("postgres", settings.postgres_port);
+    let (redis_up, redis_backend) = resolve_engine("redis", settings.redis_port);
+    let neptune_up = if probe_ports {
+        tcp_loopback_open(settings.neptune_port)
+    } else {
+        false
+    };
     let active_backend = if postgres_backend == "ylab" || redis_backend == "ylab" {
         "ylab".into()
     } else if postgres_backend == "docker" || redis_backend == "docker" {
@@ -1003,11 +1037,14 @@ fn local_runtime_snapshot(host: &Host) -> Result<LocalRuntimeSnapshot> {
     } else {
         "stopped".into()
     };
-    let redis_databases = deps
-        .as_ref()
-        .and_then(|d| d.get("redis_databases").and_then(Value::as_u64))
-        .and_then(|n| u16::try_from(n).ok())
-        .unwrap_or(settings.redis_databases);
+    let redis_databases = if redis_backend == "ylab" {
+        deps.as_ref()
+            .and_then(|d| d.get("redis_databases").and_then(Value::as_u64))
+            .and_then(|n| u16::try_from(n).ok())
+            .unwrap_or(settings.redis_databases)
+    } else {
+        settings.redis_databases
+    };
     let fallback_reason = deps
         .as_ref()
         .and_then(|d| d.get("fallback_reason").and_then(Value::as_str))
@@ -1027,7 +1064,7 @@ fn local_runtime_snapshot(host: &Host) -> Result<LocalRuntimeSnapshot> {
 }
 
 fn local_config_response(host: &Host) -> Result<Value> {
-    let snap = local_runtime_snapshot(host)?;
+    let snap = local_runtime_snapshot(host, true)?;
     Ok(json!({
         "config": snap.settings,
         "runtime": {
@@ -1055,7 +1092,7 @@ fn local_config_response(host: &Host) -> Result<Value> {
 }
 
 fn annotate_local_connections(host: &Host, payload: &mut Value) {
-    let Ok(snap) = local_runtime_snapshot(host) else {
+    let Ok(snap) = local_runtime_snapshot(host, false) else {
         return;
     };
     let Some(groups) = payload.get_mut("groups").and_then(Value::as_array_mut) else {
@@ -1070,10 +1107,16 @@ fn annotate_local_connections(host: &Host, payload: &mut Value) {
                 continue;
             };
             for env in envs {
-                if env.get("source").and_then(Value::as_str) == Some("cloud") {
+                if env.get("source").and_then(Value::as_str) == Some("cloud")
+                    || env.get("ssh").and_then(Value::as_bool) == Some(true)
+                {
                     continue;
                 }
-                if env.get("env").and_then(Value::as_str) != Some("local") {
+                let effective_env = env
+                    .get("display_env")
+                    .and_then(Value::as_str)
+                    .or_else(|| env.get("env").and_then(Value::as_str));
+                if effective_env != Some("local") {
                     continue;
                 }
                 let engine = env.get("engine").and_then(Value::as_str).unwrap_or("");
@@ -1096,15 +1139,29 @@ fn annotate_local_connections(host: &Host, payload: &mut Value) {
     }
 }
 
+fn record_targets_managed_port(
+    record: &quarry_runtime::ConnectionRecord,
+    expected_port: u16,
+) -> bool {
+    if record.ssh_host.is_some() {
+        return false;
+    }
+    let Ok(parsed) = url::Url::parse(&record.url) else {
+        return false;
+    };
+    let loopback = matches!(parsed.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    loopback && parsed.port() == Some(expected_port)
+}
+
 fn annotate_local_conninfo(
     host: &Host,
     record: &quarry_runtime::ConnectionRecord,
     info: &mut Value,
 ) {
-    if record.env != "local" {
+    if record.env != "local" || record.ssh_host.is_some() {
         return;
     }
-    let Ok(snap) = local_runtime_snapshot(host) else {
+    let Ok(snap) = local_runtime_snapshot(host, true) else {
         return;
     };
     let engine = info
@@ -1112,16 +1169,25 @@ fn annotate_local_conninfo(
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_owned();
-    let backend = match engine.as_str() {
-        "postgres" => Some(snap.postgres_backend.as_str()),
-        "redis" => Some(snap.redis_backend.as_str()),
-        "neptune" => Some(if snap.neptune_reachable {
-            "native"
-        } else {
-            "stopped"
-        }),
-        _ => None,
+    let (expected_port, backend) = match engine.as_str() {
+        "postgres" => (
+            snap.settings.postgres_port,
+            Some(snap.postgres_backend.as_str()),
+        ),
+        "redis" => (snap.settings.redis_port, Some(snap.redis_backend.as_str())),
+        "neptune" => (
+            snap.settings.neptune_port,
+            Some(if snap.neptune_reachable {
+                "native"
+            } else {
+                "stopped"
+            }),
+        ),
+        _ => return,
     };
+    if !record_targets_managed_port(record, expected_port) {
+        return;
+    }
     if let Some(b) = backend {
         info["localBackend"] = json!(b);
         info["localMode"] = json!(snap.settings.mode);

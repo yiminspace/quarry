@@ -24,6 +24,28 @@ function localBackendLabel(backend: string): string {
   return t("local_backend_stopped");
 }
 
+type LocalConfigDraft = {
+  mode: LocalConfigSettings["mode"];
+  postgresPort: string;
+  redisPort: string;
+  neptunePort: string;
+  redisDatabases: string;
+  ylabPostgres: string;
+  ylabRedis: string;
+};
+
+function toDraft(cfg: LocalConfigSettings): LocalConfigDraft {
+  return {
+    mode: cfg.mode,
+    postgresPort: String(cfg.postgresPort),
+    redisPort: String(cfg.redisPort),
+    neptunePort: String(cfg.neptunePort),
+    redisDatabases: String(cfg.redisDatabases),
+    ylabPostgres: cfg.ylabPostgres,
+    ylabRedis: cfg.ylabRedis,
+  };
+}
+
 /** config.toml-registered workspace dirs: list (with missing-dir /
  * no-connections warnings), add, and confirm-gated remove — legacy
  * `openWorkspaces()` DOM (`.wslist/.wsrow/.wspath/.wswarn/.wsadd/.wsconfig`).
@@ -32,7 +54,7 @@ export default function WorkspaceModal({ onClose }: Props) {
   const [data, setData] = useState<WorkspacesResponse | null>(null);
   const [input, setInput] = useState("");
   const [localCfg, setLocalCfg] = useState<LocalConfigResponse | null>(null);
-  const [draft, setDraft] = useState<LocalConfigSettings | null>(null);
+  const [draft, setDraft] = useState<LocalConfigDraft | null>(null);
   const [savingLocal, setSavingLocal] = useState(false);
 
   useModalEscape(onClose);
@@ -44,18 +66,34 @@ export default function WorkspaceModal({ onClose }: Props) {
     fetchLocalConfig()
       .then((res) => {
         setLocalCfg(res);
-        setDraft(res.config);
+        setDraft(toDraft(res.config));
       })
       .catch(() => {});
   }, []);
 
   const doSaveLocal = async (): Promise<void> => {
     if (!draft) return;
+    const parseIntField = (raw: string, min: number, max: number, label: string): number => {
+      const n = Number.parseInt(raw.trim(), 10);
+      if (!Number.isInteger(n) || String(n) !== raw.trim() || n < min || n > max) {
+        throw new Error(`${label} must be ${min}-${max}`);
+      }
+      return n;
+    };
     setSavingLocal(true);
     try {
-      const next = await updateLocalConfig(draft);
+      const payload: LocalConfigSettings = {
+        mode: draft.mode,
+        postgresPort: parseIntField(draft.postgresPort, 1, 65535, t("local_cfg_pg_port")),
+        redisPort: parseIntField(draft.redisPort, 1, 65535, t("local_cfg_redis_port")),
+        neptunePort: parseIntField(draft.neptunePort, 1, 65535, t("local_cfg_neptune_port")),
+        redisDatabases: parseIntField(draft.redisDatabases, 16, 256, t("local_cfg_redis_dbs")),
+        ylabPostgres: draft.ylabPostgres.trim(),
+        ylabRedis: draft.ylabRedis.trim(),
+      };
+      const next = await updateLocalConfig(payload);
       setLocalCfg(next);
-      setDraft(next.config);
+      setDraft(toDraft(next.config));
       toast(t("local_cfg_saved"), true);
       useConnStore.getState().requestReload();
     } catch (e) {
@@ -222,7 +260,7 @@ export default function WorkspaceModal({ onClose }: Props) {
                         max={65535}
                         data-testid="local-pg-port"
                         value={draft.postgresPort}
-                        onChange={(e) => setDraft({ ...draft, postgresPort: Number(e.target.value) || 0 })}
+                        onChange={(e) => setDraft({ ...draft, postgresPort: e.target.value })}
                       />
                     </label>
                     <label className="localcfg-field">
@@ -233,7 +271,7 @@ export default function WorkspaceModal({ onClose }: Props) {
                         max={65535}
                         data-testid="local-redis-port"
                         value={draft.redisPort}
-                        onChange={(e) => setDraft({ ...draft, redisPort: Number(e.target.value) || 0 })}
+                        onChange={(e) => setDraft({ ...draft, redisPort: e.target.value })}
                       />
                     </label>
                     <label className="localcfg-field">
@@ -244,7 +282,7 @@ export default function WorkspaceModal({ onClose }: Props) {
                         max={65535}
                         data-testid="local-neptune-port"
                         value={draft.neptunePort}
-                        onChange={(e) => setDraft({ ...draft, neptunePort: Number(e.target.value) || 0 })}
+                        onChange={(e) => setDraft({ ...draft, neptunePort: e.target.value })}
                       />
                     </label>
                     <label className="localcfg-field">
@@ -255,7 +293,7 @@ export default function WorkspaceModal({ onClose }: Props) {
                         max={256}
                         data-testid="local-redis-dbs"
                         value={draft.redisDatabases}
-                        onChange={(e) => setDraft({ ...draft, redisDatabases: Number(e.target.value) || 64 })}
+                        onChange={(e) => setDraft({ ...draft, redisDatabases: e.target.value })}
                       />
                     </label>
                     <label className="localcfg-field">

@@ -365,7 +365,29 @@ impl LocalManager {
                 .is_ok();
         let mut out = json!({"engine":spec.engine,"docker":true,"running":running,"state":if running{"running"}else if info.is_some(){"stopped"}else{"absent"},"port":actual_port.unwrap_or(spec.port),"configured_port":spec.port,"published_bindings":info.as_ref().and_then(|v|v.pointer("/HostConfig/PortBindings")),"loopback_verified":binding.as_ref().is_some_and(Result::is_ok),"binding_conflict":binding_conflict,"image":image,"volume":spec.volume,"volume_exists":volume_exists,"port_conflict":conflict});
         if spec.engine == "redis" {
-            out["databases"] = json!(self.effective_redis_databases());
+            let actual_dbs = info
+                .as_ref()
+                .and_then(|v| v.pointer("/Config/Cmd"))
+                .and_then(Value::as_array)
+                .map(|cmd| {
+                    let parts: Vec<&str> = cmd.iter().filter_map(Value::as_str).collect();
+                    // Check direct `redis-server --databases N` or `sh -c ... --databases "$1" sh N`.
+                    for win in parts.windows(2) {
+                        if win[0] == "--databases"
+                            && let Ok(n) = win[1].parse::<u16>()
+                        {
+                            return n;
+                        }
+                    }
+                    if parts.iter().any(|p| p.contains("--databases"))
+                        && let Some(last) = parts.last().and_then(|s| s.parse::<u16>().ok())
+                    {
+                        return last;
+                    }
+                    16
+                })
+                .unwrap_or_else(|| self.effective_redis_databases());
+            out["databases"] = json!(actual_dbs);
         }
         Ok(out)
     }
