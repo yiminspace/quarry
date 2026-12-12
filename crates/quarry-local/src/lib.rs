@@ -5,7 +5,8 @@ mod sync;
 pub use neptune::serve_neptune;
 
 use quarry_runtime::{
-    ConnectionRecord, DaemonLauncher, Result, RuntimeConfig, RuntimeError, WorkspaceCatalog,
+    ConnectionRecord, DEFAULT_REDIS_DATABASES, DaemonLauncher, MAX_REDIS_DATABASES,
+    MIN_REDIS_DATABASES, Result, RuntimeConfig, RuntimeError, WorkspaceCatalog,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -95,6 +96,8 @@ pub struct LocalManager {
     /// Per-service secret: a private Docker network plus this database
     /// password, so co-tenant containers cannot reach or log in to each other.
     secret: Option<String>,
+    /// Override logical database slot count for Redis containers (16..=256).
+    redis_databases: Option<u16>,
 }
 impl LocalManager {
     pub fn new(config: RuntimeConfig, state_dir: impl Into<PathBuf>) -> Self {
@@ -109,7 +112,25 @@ impl LocalManager {
             endpoint: None,
             limits: ContainerLimits::default(),
             secret: None,
+            redis_databases: None,
         }
+    }
+    pub fn with_redis_databases(mut self, databases: u16) -> Result<Self> {
+        if !(MIN_REDIS_DATABASES..=MAX_REDIS_DATABASES).contains(&databases) {
+            return Err(RuntimeError::Invalid(format!(
+                "redis databases must be between {MIN_REDIS_DATABASES} and {MAX_REDIS_DATABASES}"
+            )));
+        }
+        self.redis_databases = Some(databases);
+        Ok(self)
+    }
+    fn effective_redis_databases(&self) -> u16 {
+        if let Some(dbs) = self.redis_databases {
+            return dbs;
+        }
+        RuntimeConfig::load(&self.config.path)
+            .map(|c| c.local_settings.redis_databases)
+            .unwrap_or(DEFAULT_REDIS_DATABASES)
     }
     /// Isolate this namespace's services: a dedicated Docker network and the
     /// given secret as the PostgreSQL password and Redis `requirepass`.
@@ -342,9 +363,33 @@ impl LocalManager {
             && tokio::net::TcpStream::connect((self.probe_host(), spec.port))
                 .await
                 .is_ok();
-        Ok(
-            json!({"engine":spec.engine,"docker":true,"running":running,"state":if running{"running"}else if info.is_some(){"stopped"}else{"absent"},"port":actual_port.unwrap_or(spec.port),"configured_port":spec.port,"published_bindings":info.as_ref().and_then(|v|v.pointer("/HostConfig/PortBindings")),"loopback_verified":binding.as_ref().is_some_and(Result::is_ok),"binding_conflict":binding_conflict,"image":image,"volume":spec.volume,"volume_exists":volume_exists,"port_conflict":conflict}),
-        )
+        let mut out = json!({"engine":spec.engine,"docker":true,"running":running,"state":if running{"running"}else if info.is_some(){"stopped"}else{"absent"},"port":actual_port.unwrap_or(spec.port),"configured_port":spec.port,"published_bindings":info.as_ref().and_then(|v|v.pointer("/HostConfig/PortBindings")),"loopback_verified":binding.as_ref().is_some_and(Result::is_ok),"binding_conflict":binding_conflict,"image":image,"volume":spec.volume,"volume_exists":volume_exists,"port_conflict":conflict});
+        if spec.engine == "redis" {
+            let actual_dbs = info
+                .as_ref()
+                .and_then(|v| v.pointer("/Config/Cmd"))
+                .and_then(Value::as_array)
+                .map(|cmd| {
+                    let parts: Vec<&str> = cmd.iter().filter_map(Value::as_str).collect();
+                    // Check direct `redis-server --databases N` or `sh -c ... --databases "$1" sh N`.
+                    for win in parts.windows(2) {
+                        if win[0] == "--databases"
+                            && let Ok(n) = win[1].parse::<u16>()
+                        {
+                            return n;
+                        }
+                    }
+                    if parts.iter().any(|p| p.contains("--databases"))
+                        && let Some(last) = parts.last().and_then(|s| s.parse::<u16>().ok())
+                    {
+                        return last;
+                    }
+                    16
+                })
+                .unwrap_or_else(|| self.effective_redis_databases());
+            out["databases"] = json!(actual_dbs);
+        }
+        Ok(out)
     }
     pub async fn up(&self, engine: &str, image: Option<&str>, port: Option<u16>) -> Result<Value> {
         if engine == "neptune" {
@@ -504,12 +549,19 @@ impl LocalManager {
                 env.insert("REDIS_PASSWORD".into(), self.password().into());
             }
             args.push(&spec.image);
-            if engine == "redis" && self.secret.is_some() {
-                args.extend([
-                    "sh",
-                    "-c",
-                    "exec redis-server --requirepass \"$REDIS_PASSWORD\"",
-                ]);
+            let redis_dbs = self.effective_redis_databases().to_string();
+            if engine == "redis" {
+                if self.secret.is_some() {
+                    args.extend([
+                        "sh",
+                        "-c",
+                        "exec redis-server --requirepass \"$REDIS_PASSWORD\" --databases \"$1\"",
+                        "sh",
+                        &redis_dbs,
+                    ]);
+                } else {
+                    args.extend(["redis-server", "--databases", &redis_dbs]);
+                }
             }
             self.docker(&args, env, 180).await?;
             "created"
@@ -1439,7 +1491,9 @@ esac
         let calls = std::fs::read_to_string(calls).unwrap();
         assert!(calls.contains("network create --label quarry.cloud-local=1 qcl-test-net"));
         assert_eq!(calls.matches("--network qcl-test-net").count(), 2);
-        assert!(calls.contains("exec redis-server --requirepass \"$REDIS_PASSWORD\""));
+        assert!(calls.contains(
+            "exec redis-server --requirepass \"$REDIS_PASSWORD\" --databases \"$1\" sh 64"
+        ));
         assert!(
             !calls.contains(&secret),
             "secret must not appear in docker arguments"

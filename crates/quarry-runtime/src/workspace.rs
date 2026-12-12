@@ -7,6 +7,88 @@ use std::{
 };
 use toml_edit::{DocumentMut, Item, value};
 
+pub const DEFAULT_REDIS_DATABASES: u16 = 64;
+pub const MIN_REDIS_DATABASES: u16 = 16;
+pub const MAX_REDIS_DATABASES: u16 = 256;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalSettings {
+    pub mode: String,
+    pub postgres_port: u16,
+    pub redis_port: u16,
+    pub neptune_port: u16,
+    pub redis_databases: u16,
+    pub ylab_postgres: String,
+    pub ylab_redis: String,
+}
+
+impl Default for LocalSettings {
+    fn default() -> Self {
+        Self {
+            mode: "auto".into(),
+            postgres_port: 5433,
+            redis_port: 6380,
+            neptune_port: 18182,
+            redis_databases: DEFAULT_REDIS_DATABASES,
+            ylab_postgres: "matrix_runtime".into(),
+            ylab_redis: "runtime_redis".into(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalSettingsPatch {
+    pub mode: Option<String>,
+    pub postgres_port: Option<u16>,
+    pub redis_port: Option<u16>,
+    pub neptune_port: Option<u16>,
+    pub redis_databases: Option<u16>,
+    pub ylab_postgres: Option<String>,
+    pub ylab_redis: Option<String>,
+}
+
+pub fn normalize_local_mode(raw: &str) -> Result<String> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "auto" => Ok("auto".into()),
+        "ylab" | "cloud" => Ok("ylab".into()),
+        "docker" => Ok("docker".into()),
+        _ => Err(RuntimeError::Invalid(
+            "local mode must be auto, ylab or docker".into(),
+        )),
+    }
+}
+
+fn validate_local_instance_name(name: &str) -> Result<String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() || trimmed.len() > 40 {
+        return Err(RuntimeError::Invalid(
+            "cloud instance name must be 1-40 characters".into(),
+        ));
+    }
+    validate_name(trimmed)?;
+    Ok(trimmed.to_owned())
+}
+
+fn deserialize_local_u16_map<'de, D>(
+    deserializer: D,
+) -> std::result::Result<BTreeMap<String, u16>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = BTreeMap::<String, toml::Value>::deserialize(deserializer)?;
+    let mut out = BTreeMap::new();
+    for (k, v) in raw {
+        if let Some(n) = v.as_integer()
+            && let Ok(port) = u16::try_from(n)
+        {
+            out.insert(k, port);
+        }
+    }
+    Ok(out)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RuntimeConfig {
     #[serde(skip)]
@@ -25,8 +107,10 @@ pub struct RuntimeConfig {
     pub tunnel_reconnect_disabled_workspaces: Vec<PathBuf>,
     #[serde(default)]
     pub tunnel: BTreeMap<String, bool>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_local_u16_map")]
     pub local: BTreeMap<String, u16>,
+    #[serde(skip)]
+    pub local_settings: LocalSettings,
 }
 impl RuntimeConfig {
     pub fn load(path: impl AsRef<Path>) -> Result<Self> {
@@ -39,6 +123,49 @@ impl RuntimeConfig {
         let mut config: Self = toml::from_str(&text)
             .map_err(|_| RuntimeError::Invalid("invalid runtime TOML configuration".into()))?;
         config.path = path;
+        let raw: toml::Value = toml::from_str(&text)
+            .map_err(|_| RuntimeError::Invalid("invalid runtime TOML configuration".into()))?;
+        let mut settings = LocalSettings::default();
+        if let Some(table) = raw.get("local").and_then(toml::Value::as_table) {
+            if let Some(mode) = table.get("mode").and_then(toml::Value::as_str) {
+                settings.mode = normalize_local_mode(mode)?;
+            }
+            for (key, target) in [
+                ("postgres_port", &mut settings.postgres_port),
+                ("redis_port", &mut settings.redis_port),
+                ("neptune_port", &mut settings.neptune_port),
+            ] {
+                if let Some(val) = table.get(key) {
+                    let port = val
+                        .as_integer()
+                        .and_then(|n| u16::try_from(n).ok())
+                        .filter(|p| *p > 0)
+                        .ok_or_else(|| {
+                            RuntimeError::Invalid(format!("{key} must be an integer 1-65535"))
+                        })?;
+                    *target = port;
+                }
+            }
+            if let Some(val) = table.get("redis_databases") {
+                let dbs = val
+                    .as_integer()
+                    .and_then(|n| u16::try_from(n).ok())
+                    .filter(|d| (MIN_REDIS_DATABASES..=MAX_REDIS_DATABASES).contains(d))
+                    .ok_or_else(|| {
+                        RuntimeError::Invalid(format!(
+                            "redis_databases must be between {MIN_REDIS_DATABASES} and {MAX_REDIS_DATABASES}"
+                        ))
+                    })?;
+                settings.redis_databases = dbs;
+            }
+            if let Some(name) = table.get("ylab_postgres").and_then(toml::Value::as_str) {
+                settings.ylab_postgres = validate_local_instance_name(name)?;
+            }
+            if let Some(name) = table.get("ylab_redis").and_then(toml::Value::as_str) {
+                settings.ylab_redis = validate_local_instance_name(name)?;
+            }
+        }
+        config.local_settings = settings;
         Ok(config)
     }
     pub fn set_workspaces(&self, paths: &[PathBuf]) -> Result<Self> {
@@ -127,6 +254,62 @@ impl RuntimeConfig {
         }
         self.edit(|doc| {
             doc["local"][format!("{engine}_port")] = value(i64::from(port));
+            Ok(())
+        })
+    }
+    pub fn set_local_settings(&self, patch: &LocalSettingsPatch) -> Result<Self> {
+        let mode = match patch.mode.as_deref() {
+            Some(raw) => Some(normalize_local_mode(raw)?),
+            None => None,
+        };
+        for (label, port) in [
+            ("postgres_port", patch.postgres_port),
+            ("redis_port", patch.redis_port),
+            ("neptune_port", patch.neptune_port),
+        ] {
+            if let Some(p) = port
+                && p == 0
+            {
+                return Err(RuntimeError::Invalid(format!("{label} must be 1-65535")));
+            }
+        }
+        if let Some(dbs) = patch.redis_databases
+            && !(MIN_REDIS_DATABASES..=MAX_REDIS_DATABASES).contains(&dbs)
+        {
+            return Err(RuntimeError::Invalid(format!(
+                "redis_databases must be between {MIN_REDIS_DATABASES} and {MAX_REDIS_DATABASES}"
+            )));
+        }
+        let ylab_postgres = match patch.ylab_postgres.as_deref() {
+            Some(name) => Some(validate_local_instance_name(name)?),
+            None => None,
+        };
+        let ylab_redis = match patch.ylab_redis.as_deref() {
+            Some(name) => Some(validate_local_instance_name(name)?),
+            None => None,
+        };
+        self.edit(|doc| {
+            if let Some(m) = &mode {
+                doc["local"]["mode"] = value(m.as_str());
+            }
+            if let Some(p) = patch.postgres_port {
+                doc["local"]["postgres_port"] = value(i64::from(p));
+            }
+            if let Some(p) = patch.redis_port {
+                doc["local"]["redis_port"] = value(i64::from(p));
+            }
+            if let Some(p) = patch.neptune_port {
+                doc["local"]["neptune_port"] = value(i64::from(p));
+            }
+            if let Some(dbs) = patch.redis_databases {
+                doc["local"]["redis_databases"] = value(i64::from(dbs));
+            }
+            if let Some(name) = &ylab_postgres {
+                doc["local"]["ylab_postgres"] = value(name.as_str());
+            }
+            if let Some(name) = &ylab_redis {
+                doc["local"]["ylab_redis"] = value(name.as_str());
+            }
             Ok(())
         })
     }
@@ -768,6 +951,54 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(skill.join("queries/workspace")).unwrap(),
             "keep"
+        );
+    }
+    #[test]
+    fn local_settings_roundtrip_and_validation() {
+        let dir = tempfile::tempdir().unwrap();
+        let config_path = dir.path().join("config.toml");
+        std::fs::write(
+            &config_path,
+            "# keep local comment\n[local]\npostgres_port = 55432\n",
+        )
+        .unwrap();
+        let loaded = RuntimeConfig::load(&config_path).unwrap();
+        assert_eq!(loaded.local_settings.mode, "auto");
+        assert_eq!(loaded.local_settings.postgres_port, 55432);
+        assert_eq!(loaded.local_settings.redis_databases, 64);
+
+        let updated = loaded
+            .set_local_settings(&LocalSettingsPatch {
+                mode: Some("ylab".into()),
+                redis_databases: Some(96),
+                ylab_postgres: Some("matrix_runtime".into()),
+                ylab_redis: Some("runtime_redis".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(updated.local_settings.mode, "ylab");
+        assert_eq!(updated.local_settings.redis_databases, 96);
+        assert_eq!(updated.local["postgres_port"], 55432);
+        assert_eq!(updated.local["redis_databases"], 96);
+        let text = std::fs::read_to_string(&config_path).unwrap();
+        assert!(text.contains("# keep local comment"));
+        assert!(text.contains("mode = \"ylab\""));
+
+        assert!(
+            updated
+                .set_local_settings(&LocalSettingsPatch {
+                    mode: Some("invalid".into()),
+                    ..Default::default()
+                })
+                .is_err()
+        );
+        assert!(
+            updated
+                .set_local_settings(&LocalSettingsPatch {
+                    redis_databases: Some(8),
+                    ..Default::default()
+                })
+                .is_err()
         );
     }
 }

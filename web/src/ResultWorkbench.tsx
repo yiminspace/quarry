@@ -1465,7 +1465,15 @@ export default function ResultWorkbench() {
                         className={`vg-ep ep${current && e.env === current.env ? " on" : ""}${e.production ? " prod" : ""}`}
                         data-env={e.env ?? ""}
                         role="button" tabIndex={0} aria-pressed={current?.env === e.env}
-                        title={e.providerLabel ? `${e.providerLabel}${e.sourceStatus ? ` · ${t(`cloud_${e.sourceStatus}`)}` : ""}` : undefined}
+                        title={
+                          e.providerLabel
+                            ? `${e.providerLabel}${e.sourceStatus ? ` · ${t(`cloud_${e.sourceStatus}`)}` : ""}`
+                            : (e.display_env ?? e.env) === "local" && e.localBackend === "ylab"
+                              ? t("local_badge_ylab_title")
+                              : (e.display_env ?? e.env) === "local" && e.localBackend === "docker"
+                                ? t("local_badge_docker_title")
+                                : undefined
+                        }
                         onClick={() => selectDb(item.db, e.env ?? null, { viaPill: true })}
                         onKeyDown={(event) => {
                           if (event.key !== "Enter" && event.key !== " ") return;
@@ -1474,6 +1482,15 @@ export default function ResultWorkbench() {
                         }}
                       >
                         {connectionEnvLabel(e)}
+                        {e.source !== "cloud" && (e.display_env ?? e.env) === "local" && (e.localBackend === "ylab" || (e.localBackend === "stopped" && e.localMode === "ylab")) && (
+                          <span
+                            className="local-backend-badge"
+                            data-testid="local-ylab-badge"
+                            title={t("local_badge_ylab_title")}
+                          >
+                            ☁
+                          </span>
+                        )}
                         {e.source === "cloud" && <span className="cloud-source-badge">{e.providerLabel ?? t("cloud_source")}</span>}
                         {e.proxied && (
                           <span
