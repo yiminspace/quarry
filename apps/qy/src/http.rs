@@ -1150,7 +1150,16 @@ fn annotate_local_connections(host: &Host, payload: &mut Value) {
                     continue;
                 }
                 let key = env.get("key").and_then(Value::as_str).unwrap_or("");
-                if !managed_keys.contains(&(group_ws.clone(), key.to_owned())) {
+                let env_ws = env
+                    .get("workspace")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| {
+                        quarry_runtime::absolute(Path::new(&group_ws), Path::new("."))
+                            .map(|p| p.to_string_lossy().into_owned())
+                            .unwrap_or_else(|_| group_ws.clone())
+                    });
+                if !managed_keys.contains(&(env_ws, key.to_owned())) {
                     continue;
                 }
                 let engine = env.get("engine").and_then(Value::as_str).unwrap_or("");
@@ -2094,5 +2103,72 @@ mod native_http_tests {
         ];
         fold_claimed_cloud_local_groups(&mut multi_provider, Some("matrix_runtime"), None);
         assert_eq!(multi_provider.len(), 2);
+    }
+
+    #[test]
+    fn annotate_local_connections_matches_env_workspace_and_folds_cloud_local() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path().join("ws");
+        std::fs::create_dir_all(&ws).unwrap();
+        let ws_canon = quarry_runtime::absolute(&ws, dir.path()).unwrap();
+        let cfg = dir.path().join("config.toml");
+        std::fs::write(
+            &cfg,
+            format!(
+                "workspaces = [\"{}\"]\n\n[local]\nmode = \"ylab\"\npostgres_port = 55432\nylab_postgres = \"matrix_runtime\"\n",
+                ws_canon.display()
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            ws.join("connections.toml"),
+            "[matrix_runtime_local]\nurl = \"postgresql://postgres:pw@127.0.0.1:55432/matrix_runtime\"\ndb = \"matrix_runtime\"\nenv = \"local\"\n",
+        )
+        .unwrap();
+        let host = Host::new(cfg, vec![ws_canon.clone()], dir.path().join("state"));
+        let mut payload = json!({
+            "groups": [
+                {
+                    "group": "brain",
+                    "ws": "~/.config/quarry/brain",
+                    "items": [{
+                        "db": "matrix_runtime",
+                        "engine": "postgres",
+                        "envs": [{
+                            "env": "local",
+                            "key": "matrix_runtime_local",
+                            "workspace": ws_canon.to_string_lossy(),
+                            "engine": "postgres",
+                            "ssh": false
+                        }]
+                    }]
+                },
+                {
+                    "group": "cloud-group:abc",
+                    "label": "cloud-local · YLab · https://console.yiminlab.site/ · production",
+                    "cloudProject": "cloud-local",
+                    "ws": null,
+                    "items": [{
+                        "db": "cloud-db:111",
+                        "label": "matrix_runtime",
+                        "engine": "postgres",
+                        "envs": [{
+                            "env": "cloud:f:1",
+                            "display_env": "local",
+                            "source": "cloud",
+                            "engine": "postgres",
+                            "providerLabel": "YLab · https://console.yiminlab.site/ · production",
+                            "providerShortLabel": "YLab"
+                        }]
+                    }]
+                }
+            ]
+        });
+        annotate_local_connections(&host, &mut payload);
+        let groups = payload["groups"].as_array().unwrap();
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0]["group"], "brain");
+        assert_eq!(groups[0]["items"][0]["envs"][0]["localMode"], "ylab");
+        assert!(groups[0]["items"][0]["envs"][0]["localBackend"].is_string());
     }
 }
