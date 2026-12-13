@@ -23,6 +23,7 @@ export type ConnEnv = {
   placement?: "remote" | "local" | "cloud";
   localBackend?: "ylab" | "docker" | "native" | "stopped";
   localMode?: "auto" | "ylab" | "docker";
+  localCloudPill?: boolean;
 };
 
 export type VersionInfo = { name: string; version: string };

@@ -187,6 +187,7 @@ export function displayConnectionEnvironment(db: string, env: string | null): st
     const item = state.groups.flatMap((group) => group.items).find((candidate) => candidate.db === db);
     const entry = item?.envs.find((candidate) => candidate.env === env);
     if (entry?.source === "cloud") {
+      if (entry.localCloudPill) return `${connectionEnvLabel(entry)} ☁`;
       return `${connectionEnvLabel(entry)} · ${providerBadgeLabel(entry, item?.envs)}`;
     }
     if (entry?.workspaceLabel) return connectionEnvLabel(entry);

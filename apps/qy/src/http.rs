@@ -1186,14 +1186,12 @@ fn annotate_local_connections(host: &Host, payload: &mut Value) {
             }
         }
     }
-    let fold_pg = has_local_pg && (snap.postgres_backend == "ylab" || snap.settings.mode == "ylab");
-    let fold_redis =
-        has_local_redis && (snap.redis_backend == "ylab" || snap.settings.mode == "ylab");
-    if fold_pg || fold_redis {
-        fold_claimed_cloud_local_groups(
+    if has_local_pg || has_local_redis {
+        merge_claimed_cloud_local_groups(
             groups,
-            fold_pg.then_some(snap.settings.ylab_postgres.as_str()),
-            fold_redis.then_some(snap.settings.ylab_redis.as_str()),
+            &managed_keys,
+            has_local_pg.then_some(snap.settings.ylab_postgres.as_str()),
+            has_local_redis.then_some(snap.settings.ylab_redis.as_str()),
         );
     }
 }
@@ -1217,11 +1215,13 @@ fn is_ylab_cloud_local_env(env: &Value) -> bool {
     short.eq_ignore_ascii_case("ylab")
 }
 
-/// Remove unassociated `cloud-local` federated sidebar entries from a single YLab
-/// provider when already claimed by `[local]` (`ylab_postgres` / `ylab_redis`),
-/// so they do not appear twice alongside the local workspace's `local ☁` entries.
-fn fold_claimed_cloud_local_groups(
+/// Merge unassociated `cloud-local` federated entries from a single YLab provider
+/// into the matching managed local workspace items as a side-by-side `local ☁`
+/// environment pill (`localCloudPill: true`), removing the duplicate bottom
+/// `cloud-local` items/group.
+fn merge_claimed_cloud_local_groups(
     groups: &mut Vec<Value>,
+    managed_keys: &std::collections::HashSet<(String, String)>,
     claimed_pg: Option<&str>,
     claimed_redis: Option<&str>,
 ) {
@@ -1254,6 +1254,8 @@ fn fold_claimed_cloud_local_groups(
     if ylab_providers.len() > 1 {
         return;
     }
+    let mut extracted_pg: Vec<Value> = Vec::new();
+    let mut extracted_redis: Vec<Value> = Vec::new();
     for group in groups.iter_mut() {
         if !is_cloud_local_group(group) {
             continue;
@@ -1276,11 +1278,24 @@ fn fold_claimed_cloud_local_groups(
             if !claimed {
                 return true;
             }
-            let all_unassociated_cloud_local = item
-                .get("envs")
-                .and_then(Value::as_array)
-                .is_some_and(|envs| !envs.is_empty() && envs.iter().all(is_ylab_cloud_local_env));
-            !all_unassociated_cloud_local
+            let Some(envs) = item.get("envs").and_then(Value::as_array) else {
+                return true;
+            };
+            let all_unassociated_cloud_local =
+                !envs.is_empty() && envs.iter().all(is_ylab_cloud_local_env);
+            if !all_unassociated_cloud_local {
+                return true;
+            }
+            for env in envs {
+                let mut merged = env.clone();
+                merged["localCloudPill"] = json!(true);
+                match engine {
+                    "postgres" => extracted_pg.push(merged),
+                    "redis" => extracted_redis.push(merged),
+                    _ => {}
+                }
+            }
+            false
         });
     }
     groups.retain(|group| {
@@ -1292,6 +1307,81 @@ fn fold_claimed_cloud_local_groups(
             .and_then(Value::as_array)
             .is_some_and(|items| !items.is_empty())
     });
+    if extracted_pg.is_empty() && extracted_redis.is_empty() {
+        return;
+    }
+    for group in groups.iter_mut() {
+        if group.get("ws").is_none_or(Value::is_null) {
+            continue;
+        }
+        let group_ws = group
+            .get("ws")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let Some(items) = group.get_mut("items").and_then(Value::as_array_mut) else {
+            continue;
+        };
+        for item in items {
+            let Some(envs) = item.get_mut("envs").and_then(Value::as_array_mut) else {
+                continue;
+            };
+            let local_pos = envs.iter().position(|env| {
+                if env.get("source").and_then(Value::as_str) == Some("cloud")
+                    || env.get("ssh").and_then(Value::as_bool) == Some(true)
+                {
+                    return false;
+                }
+                let effective_env = env
+                    .get("display_env")
+                    .and_then(Value::as_str)
+                    .or_else(|| env.get("env").and_then(Value::as_str));
+                if effective_env != Some("local") {
+                    return false;
+                }
+                let key = env.get("key").and_then(Value::as_str).unwrap_or("");
+                let env_ws = env
+                    .get("workspace")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| {
+                        quarry_runtime::absolute(Path::new(&group_ws), Path::new("."))
+                            .map(|p| p.to_string_lossy().into_owned())
+                            .unwrap_or_else(|_| group_ws.clone())
+                    });
+                managed_keys.contains(&(env_ws, key.to_owned()))
+            });
+            let Some(pos) = local_pos else {
+                continue;
+            };
+            let engine = envs[pos]
+                .get("engine")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let to_insert = match engine {
+                "postgres" => &extracted_pg,
+                "redis" => &extracted_redis,
+                _ => continue,
+            };
+            let mut insert_at = pos + 1;
+            let mut inserted = false;
+            for cloud_env in to_insert {
+                let route = cloud_env.get("env").and_then(Value::as_str);
+                if route.is_some()
+                    && !envs
+                        .iter()
+                        .any(|e| e.get("env").and_then(Value::as_str) == route)
+                {
+                    envs.insert(insert_at, cloud_env.clone());
+                    insert_at += 1;
+                    inserted = true;
+                }
+            }
+            if inserted {
+                item["is_env_set"] = json!(true);
+            }
+        }
+    }
 }
 
 fn record_targets_managed_port(
@@ -2066,7 +2156,18 @@ mod native_http_tests {
                 ]
             }),
         ];
-        fold_claimed_cloud_local_groups(&mut groups, Some("matrix_runtime"), Some("runtime_redis"));
+        let managed: std::collections::HashSet<(String, String)> = [(
+            "/Users/test/.config/quarry/brain".to_owned(),
+            "matrix_runtime_local".to_owned(),
+        )]
+        .into_iter()
+        .collect();
+        merge_claimed_cloud_local_groups(
+            &mut groups,
+            &managed,
+            Some("matrix_runtime"),
+            Some("runtime_redis"),
+        );
         assert_eq!(groups.len(), 3);
         assert_eq!(groups[1]["items"].as_array().unwrap().len(), 1);
         let remaining = groups[2]["items"].as_array().unwrap();
@@ -2074,7 +2175,7 @@ mod native_http_tests {
         assert_eq!(remaining[0]["label"], "scratch_pg");
         assert_eq!(remaining[1]["db"], "cloud-db:444");
 
-        // Multi-provider YLab ambiguity: do not fold when two distinct YLab profiles exist.
+        // Multi-provider YLab ambiguity: do not merge when two distinct YLab profiles exist.
         let mut multi_provider = vec![
             json!({
                 "group": "cloud-group:p1",
@@ -2101,12 +2202,17 @@ mod native_http_tests {
                 }]
             }),
         ];
-        fold_claimed_cloud_local_groups(&mut multi_provider, Some("matrix_runtime"), None);
+        merge_claimed_cloud_local_groups(
+            &mut multi_provider,
+            &managed,
+            Some("matrix_runtime"),
+            None,
+        );
         assert_eq!(multi_provider.len(), 2);
     }
 
     #[test]
-    fn annotate_local_connections_matches_env_workspace_and_folds_cloud_local() {
+    fn annotate_local_connections_merges_cloud_local_pill_alongside_local() {
         let dir = tempfile::tempdir().unwrap();
         let ws = dir.path().join("ws");
         std::fs::create_dir_all(&ws).unwrap();
@@ -2115,7 +2221,7 @@ mod native_http_tests {
         std::fs::write(
             &cfg,
             format!(
-                "workspaces = [\"{}\"]\n\n[local]\nmode = \"ylab\"\npostgres_port = 55432\nylab_postgres = \"matrix_runtime\"\n",
+                "workspaces = [\"{}\"]\n\n[local]\nmode = \"auto\"\npostgres_port = 55432\nylab_postgres = \"matrix_runtime\"\n",
                 ws_canon.display()
             ),
         )
@@ -2168,7 +2274,10 @@ mod native_http_tests {
         let groups = payload["groups"].as_array().unwrap();
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0]["group"], "brain");
-        assert_eq!(groups[0]["items"][0]["envs"][0]["localMode"], "ylab");
-        assert!(groups[0]["items"][0]["envs"][0]["localBackend"].is_string());
+        let envs = groups[0]["items"][0]["envs"].as_array().unwrap();
+        assert_eq!(envs.len(), 2);
+        assert_eq!(envs[0]["env"], "local");
+        assert_eq!(envs[1]["env"], "cloud:f:1");
+        assert_eq!(envs[1]["localCloudPill"], true);
     }
 }

@@ -1482,7 +1482,19 @@ export default function ResultWorkbench() {
                         }}
                       >
                         {connectionEnvLabel(e)}
-                        {e.source !== "cloud" && (e.display_env ?? e.env) === "local" && (e.localBackend === "ylab" || (e.localBackend === "stopped" && e.localMode === "ylab")) && (
+                        {e.source === "cloud" && e.localCloudPill && (
+                          <span
+                            className="local-backend-badge"
+                            data-testid="local-ylab-badge"
+                            title={e.providerLabel ?? t("local_badge_ylab_title")}
+                          >
+                            ☁
+                          </span>
+                        )}
+                        {e.source !== "cloud" &&
+                          !item.envs.some((other) => other.localCloudPill) &&
+                          (e.display_env ?? e.env) === "local" &&
+                          (e.localBackend === "ylab" || (e.localBackend === "stopped" && e.localMode === "ylab")) && (
                           <span
                             className="local-backend-badge"
                             data-testid="local-ylab-badge"
@@ -1491,7 +1503,7 @@ export default function ResultWorkbench() {
                             ☁
                           </span>
                         )}
-                        {e.source === "cloud" && <span className="cloud-source-badge">{providerBadgeLabel(e, item.envs)}</span>}
+                        {e.source === "cloud" && !e.localCloudPill && <span className="cloud-source-badge">{providerBadgeLabel(e, item.envs)}</span>}
                         {e.proxied && (
                           <span
                             className="vg-proxy-badge proxy-badge"
