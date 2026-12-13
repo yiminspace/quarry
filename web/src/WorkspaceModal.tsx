@@ -160,7 +160,7 @@ export default function WorkspaceModal({ onClose }: Props) {
                       PG · {localBackendLabel(localCfg.runtime.postgres.backend)}
                     </span>
                     <span className={`localcfg-pill${localCfg.runtime.redis.reachable ? " ok" : ""}`}>
-                      Redis · {localBackendLabel(localCfg.runtime.redis.backend)} ({localCfg.runtime.redis.databases})
+                      Redis · {localBackendLabel(localCfg.runtime.redis.backend)} ({localCfg.runtime.redis.databases} {t("local_redis_slots_unit")})
                     </span>
                     <span className={`localcfg-pill${localCfg.runtime.neptune.reachable ? " ok" : ""}`}>
                       Neptune · {localBackendLabel(localCfg.runtime.neptune.backend)}

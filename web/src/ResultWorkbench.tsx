@@ -1485,8 +1485,7 @@ export default function ResultWorkbench() {
                         {e.source === "cloud" && e.localCloudPill && (
                           <span
                             className="local-backend-badge"
-                            data-testid="local-ylab-badge"
-                            title={e.providerLabel ?? t("local_badge_ylab_title")}
+                            data-testid="local-cloud-pill-badge"
                           >
                             ☁
                           </span>

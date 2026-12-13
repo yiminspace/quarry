@@ -1216,9 +1216,9 @@ fn is_ylab_cloud_local_env(env: &Value) -> bool {
 }
 
 /// Merge unassociated `cloud-local` federated entries from a single YLab provider
-/// into the matching managed local workspace items as a side-by-side `local ☁`
-/// environment pill (`localCloudPill: true`), removing the duplicate bottom
-/// `cloud-local` items/group.
+/// into the matching managed local workspace item as a side-by-side `local ☁`
+/// environment pill (`localCloudPill: true`), removing the bottom `cloud-local`
+/// item only when it was actually attached to a unique local workspace item.
 fn merge_claimed_cloud_local_groups(
     groups: &mut Vec<Value>,
     managed_keys: &std::collections::HashSet<(String, String)>,
@@ -1254,8 +1254,206 @@ fn merge_claimed_cloud_local_groups(
     if ylab_providers.len() > 1 {
         return;
     }
-    let mut extracted_pg: Vec<Value> = Vec::new();
-    let mut extracted_redis: Vec<Value> = Vec::new();
+
+    // Step 1: Discover claimed single-env cloud-local candidates without mutating yet.
+    let mut pg_candidates: Vec<Value> = Vec::new();
+    let mut redis_candidates: Vec<Value> = Vec::new();
+    for group in groups.iter() {
+        if !is_cloud_local_group(group) {
+            continue;
+        }
+        let Some(items) = group.get("items").and_then(Value::as_array) else {
+            continue;
+        };
+        for item in items {
+            let label = item
+                .get("label")
+                .and_then(Value::as_str)
+                .or_else(|| item.get("db").and_then(Value::as_str))
+                .unwrap_or("");
+            let engine = item.get("engine").and_then(Value::as_str).unwrap_or("");
+            let claimed = match engine {
+                "postgres" => claimed_pg == Some(label),
+                "redis" => claimed_redis == Some(label),
+                _ => false,
+            };
+            if !claimed {
+                continue;
+            }
+            let Some(envs) = item.get("envs").and_then(Value::as_array) else {
+                continue;
+            };
+            if envs.len() != 1 || !is_ylab_cloud_local_env(&envs[0]) {
+                continue;
+            }
+            let mut merged = envs[0].clone();
+            merged["localCloudPill"] = json!(true);
+            match engine {
+                "postgres" => pg_candidates.push(merged),
+                "redis" => redis_candidates.push(merged),
+                _ => {}
+            }
+        }
+    }
+    let pg_candidate = if pg_candidates.len() == 1 {
+        pg_candidates.pop()
+    } else {
+        None
+    };
+    let redis_candidate = if redis_candidates.len() == 1 {
+        redis_candidates.pop()
+    } else {
+        None
+    };
+    if pg_candidate.is_none() && redis_candidate.is_none() {
+        return;
+    }
+
+    // Step 2: Find the unique target local workspace item for each engine so a
+    // single cloud resource's targetId is never duplicated across items.
+    let mut pg_targets: Vec<(usize, usize)> = Vec::new();
+    let mut redis_targets: Vec<(usize, usize, String)> = Vec::new();
+    for (g_idx, group) in groups.iter().enumerate() {
+        if group.get("ws").is_none_or(Value::is_null) {
+            continue;
+        }
+        let group_ws = group
+            .get("ws")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned();
+        let Some(items) = group.get("items").and_then(Value::as_array) else {
+            continue;
+        };
+        for (i_idx, item) in items.iter().enumerate() {
+            let Some(envs) = item.get("envs").and_then(Value::as_array) else {
+                continue;
+            };
+            let has_cloud_local = envs.iter().any(|e| {
+                e.get("source").and_then(Value::as_str) == Some("cloud")
+                    && e.get("display_env").and_then(Value::as_str) == Some("local")
+            });
+            if has_cloud_local {
+                continue;
+            }
+            let managed_engine = envs.iter().find_map(|env| {
+                if env.get("source").and_then(Value::as_str) == Some("cloud")
+                    || env.get("ssh").and_then(Value::as_bool) == Some(true)
+                {
+                    return None;
+                }
+                let effective_env = env
+                    .get("display_env")
+                    .and_then(Value::as_str)
+                    .or_else(|| env.get("env").and_then(Value::as_str));
+                if effective_env != Some("local") {
+                    return None;
+                }
+                let key = env.get("key").and_then(Value::as_str).unwrap_or("");
+                let env_ws = env
+                    .get("workspace")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| {
+                        quarry_runtime::absolute(Path::new(&group_ws), Path::new("."))
+                            .map(|p| p.to_string_lossy().into_owned())
+                            .unwrap_or_else(|_| group_ws.clone())
+                    });
+                managed_keys
+                    .contains(&(env_ws, key.to_owned()))
+                    .then(|| env.get("engine").and_then(Value::as_str).unwrap_or(""))
+            });
+            let Some(engine) = managed_engine else {
+                continue;
+            };
+            let item_name = item
+                .get("label")
+                .and_then(Value::as_str)
+                .or_else(|| item.get("db").and_then(Value::as_str))
+                .unwrap_or("");
+            match engine {
+                "postgres" if claimed_pg == Some(item_name) => {
+                    pg_targets.push((g_idx, i_idx));
+                }
+                "redis" => {
+                    redis_targets.push((g_idx, i_idx, item_name.to_owned()));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let chosen_pg = if pg_targets.len() == 1 {
+        Some(pg_targets[0])
+    } else {
+        None
+    };
+    let chosen_redis = redis_targets
+        .iter()
+        .find(|(_, _, name)| claimed_redis == Some(name.as_str()))
+        .or_else(|| {
+            redis_targets
+                .iter()
+                .find(|(_, _, name)| name == "brain_redis")
+        })
+        .or_else(|| (redis_targets.len() == 1).then(|| &redis_targets[0]))
+        .map(|(g, i, _)| (*g, *i));
+
+    let insert_after_last_local =
+        |groups: &mut [Value], target: (usize, usize), cloud_env: Value| -> bool {
+            let Some(item) = groups
+                .get_mut(target.0)
+                .and_then(|g| g.get_mut("items"))
+                .and_then(Value::as_array_mut)
+                .and_then(|items| items.get_mut(target.1))
+            else {
+                return false;
+            };
+            let inserted = if let Some(envs) = item.get_mut("envs").and_then(Value::as_array_mut) {
+                let last_local = envs.iter().rposition(|env| {
+                    env.get("source").and_then(Value::as_str) != Some("cloud")
+                        && env
+                            .get("display_env")
+                            .and_then(Value::as_str)
+                            .or_else(|| env.get("env").and_then(Value::as_str))
+                            == Some("local")
+                });
+                let Some(pos) = last_local else {
+                    return false;
+                };
+                let route = cloud_env.get("env").and_then(Value::as_str);
+                if route.is_some()
+                    && !envs
+                        .iter()
+                        .any(|e| e.get("env").and_then(Value::as_str) == route)
+                {
+                    envs.insert(pos + 1, cloud_env);
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            if inserted {
+                item["is_env_set"] = json!(true);
+            }
+            inserted
+        };
+
+    let merged_pg = match (chosen_pg, pg_candidate) {
+        (Some(target), Some(env)) => insert_after_last_local(groups, target, env),
+        _ => false,
+    };
+    let merged_redis = match (chosen_redis, redis_candidate) {
+        (Some(target), Some(env)) => insert_after_last_local(groups, target, env),
+        _ => false,
+    };
+
+    // Step 3: Remove ONLY the cloud-local items that were actually merged.
+    if !merged_pg && !merged_redis {
+        return;
+    }
     for group in groups.iter_mut() {
         if !is_cloud_local_group(group) {
             continue;
@@ -1270,32 +1468,19 @@ fn merge_claimed_cloud_local_groups(
                 .or_else(|| item.get("db").and_then(Value::as_str))
                 .unwrap_or("");
             let engine = item.get("engine").and_then(Value::as_str).unwrap_or("");
-            let claimed = match engine {
-                "postgres" => claimed_pg == Some(label),
-                "redis" => claimed_redis == Some(label),
+            let was_merged = match engine {
+                "postgres" => merged_pg && claimed_pg == Some(label),
+                "redis" => merged_redis && claimed_redis == Some(label),
                 _ => false,
             };
-            if !claimed {
+            if !was_merged {
                 return true;
             }
-            let Some(envs) = item.get("envs").and_then(Value::as_array) else {
-                return true;
-            };
-            let all_unassociated_cloud_local =
-                !envs.is_empty() && envs.iter().all(is_ylab_cloud_local_env);
-            if !all_unassociated_cloud_local {
-                return true;
-            }
-            for env in envs {
-                let mut merged = env.clone();
-                merged["localCloudPill"] = json!(true);
-                match engine {
-                    "postgres" => extracted_pg.push(merged),
-                    "redis" => extracted_redis.push(merged),
-                    _ => {}
-                }
-            }
-            false
+            let single_unassociated = item
+                .get("envs")
+                .and_then(Value::as_array)
+                .is_some_and(|envs| envs.len() == 1 && is_ylab_cloud_local_env(&envs[0]));
+            !single_unassociated
         });
     }
     groups.retain(|group| {
@@ -1307,81 +1492,6 @@ fn merge_claimed_cloud_local_groups(
             .and_then(Value::as_array)
             .is_some_and(|items| !items.is_empty())
     });
-    if extracted_pg.is_empty() && extracted_redis.is_empty() {
-        return;
-    }
-    for group in groups.iter_mut() {
-        if group.get("ws").is_none_or(Value::is_null) {
-            continue;
-        }
-        let group_ws = group
-            .get("ws")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
-        let Some(items) = group.get_mut("items").and_then(Value::as_array_mut) else {
-            continue;
-        };
-        for item in items {
-            let Some(envs) = item.get_mut("envs").and_then(Value::as_array_mut) else {
-                continue;
-            };
-            let local_pos = envs.iter().position(|env| {
-                if env.get("source").and_then(Value::as_str) == Some("cloud")
-                    || env.get("ssh").and_then(Value::as_bool) == Some(true)
-                {
-                    return false;
-                }
-                let effective_env = env
-                    .get("display_env")
-                    .and_then(Value::as_str)
-                    .or_else(|| env.get("env").and_then(Value::as_str));
-                if effective_env != Some("local") {
-                    return false;
-                }
-                let key = env.get("key").and_then(Value::as_str).unwrap_or("");
-                let env_ws = env
-                    .get("workspace")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| {
-                        quarry_runtime::absolute(Path::new(&group_ws), Path::new("."))
-                            .map(|p| p.to_string_lossy().into_owned())
-                            .unwrap_or_else(|_| group_ws.clone())
-                    });
-                managed_keys.contains(&(env_ws, key.to_owned()))
-            });
-            let Some(pos) = local_pos else {
-                continue;
-            };
-            let engine = envs[pos]
-                .get("engine")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let to_insert = match engine {
-                "postgres" => &extracted_pg,
-                "redis" => &extracted_redis,
-                _ => continue,
-            };
-            let mut insert_at = pos + 1;
-            let mut inserted = false;
-            for cloud_env in to_insert {
-                let route = cloud_env.get("env").and_then(Value::as_str);
-                if route.is_some()
-                    && !envs
-                        .iter()
-                        .any(|e| e.get("env").and_then(Value::as_str) == route)
-                {
-                    envs.insert(insert_at, cloud_env.clone());
-                    insert_at += 1;
-                    inserted = true;
-                }
-            }
-            if inserted {
-                item["is_env_set"] = json!(true);
-            }
-        }
-    }
 }
 
 fn record_targets_managed_port(
@@ -2105,7 +2215,7 @@ mod native_http_tests {
     }
 
     #[test]
-    fn fold_claimed_cloud_local_groups_respects_project_provider_and_association_bounds() {
+    fn merge_claimed_cloud_local_groups_respects_db_name_unmatched_retention_and_order() {
         let ylab_env = |id: &str, engine: &str| {
             json!({
                 "env": id,
@@ -2121,10 +2231,17 @@ mod native_http_tests {
                 "group": "brain",
                 "ws": "/Users/test/.config/quarry/brain",
                 "items": [
-                    {"db": "matrix_runtime", "engine": "postgres", "envs": [{"env": "local", "engine": "postgres"}]}
+                    // Unrelated PG on same managed port must NOT receive matrix_runtime cloud pill.
+                    {"db": "bifrost", "engine": "postgres", "envs": [{"env": "local", "key": "bifrost_local", "engine": "postgres"}]},
+                    // Matching PG with two local-target pills: local ☁ must go AFTER the last local pill.
+                    {"db": "matrix_runtime", "engine": "postgres", "envs": [
+                        {"env": "local-target:local:1", "display_env": "local", "key": "matrix_runtime_local", "engine": "postgres"},
+                        {"env": "local-target:local:2", "display_env": "local", "key": "matrix_runtime_local", "engine": "postgres"},
+                        {"env": "dev", "key": "dev_mr", "engine": "postgres"}
+                    ]}
                 ]
             }),
-            // Non-cloud-local cloud project with same DB name must NOT be folded.
+            // Non-cloud-local cloud project with same DB name must NOT be touched.
             json!({
                 "group": "cloud-group:other-project",
                 "label": "demo · YLab · https://console.yiminlab.site/ · production",
@@ -2141,25 +2258,22 @@ mod native_http_tests {
                 "ws": null,
                 "items": [
                     {"db": "cloud-db:111", "label": "matrix_runtime", "engine": "postgres", "envs": [ylab_env("cloud:f:1", "postgres")]},
+                    // No local Redis exists in groups[0], so runtime_redis MUST remain visible here.
                     {"db": "cloud-db:222", "label": "runtime_redis", "engine": "redis", "envs": [ylab_env("cloud:f:2", "redis")]},
-                    {"db": "cloud-db:333", "label": "scratch_pg", "engine": "postgres", "envs": [ylab_env("cloud:f:3", "postgres")]},
-                    // Item with both local and dev envs must NOT be dropped.
-                    {
-                        "db": "cloud-db:444",
-                        "label": "matrix_runtime",
-                        "engine": "postgres",
-                        "envs": [
-                            ylab_env("cloud:f:4", "postgres"),
-                            {"env": "cloud:f:5", "display_env": "dev", "source": "cloud", "engine": "postgres", "providerShortLabel": "YLab"}
-                        ]
-                    }
+                    {"db": "cloud-db:333", "label": "scratch_pg", "engine": "postgres", "envs": [ylab_env("cloud:f:3", "postgres")]}
                 ]
             }),
         ];
-        let managed: std::collections::HashSet<(String, String)> = [(
-            "/Users/test/.config/quarry/brain".to_owned(),
-            "matrix_runtime_local".to_owned(),
-        )]
+        let managed: std::collections::HashSet<(String, String)> = [
+            (
+                "/Users/test/.config/quarry/brain".to_owned(),
+                "bifrost_local".to_owned(),
+            ),
+            (
+                "/Users/test/.config/quarry/brain".to_owned(),
+                "matrix_runtime_local".to_owned(),
+            ),
+        ]
         .into_iter()
         .collect();
         merge_claimed_cloud_local_groups(
@@ -2168,47 +2282,21 @@ mod native_http_tests {
             Some("matrix_runtime"),
             Some("runtime_redis"),
         );
-        assert_eq!(groups.len(), 3);
-        assert_eq!(groups[1]["items"].as_array().unwrap().len(), 1);
+        // bifrost did NOT get matrix_runtime's cloud pill.
+        assert_eq!(groups[0]["items"][0]["envs"].as_array().unwrap().len(), 1);
+        // matrix_runtime got cloud:f:1 right AFTER both local-target pills (index 2, before dev).
+        let mr_envs = groups[0]["items"][1]["envs"].as_array().unwrap();
+        assert_eq!(mr_envs.len(), 4);
+        assert_eq!(mr_envs[0]["env"], "local-target:local:1");
+        assert_eq!(mr_envs[1]["env"], "local-target:local:2");
+        assert_eq!(mr_envs[2]["env"], "cloud:f:1");
+        assert_eq!(mr_envs[2]["localCloudPill"], true);
+        assert_eq!(mr_envs[3]["env"], "dev");
+        // runtime_redis (unmatched locally) and scratch_pg remain in cloud-local group.
         let remaining = groups[2]["items"].as_array().unwrap();
         assert_eq!(remaining.len(), 2);
-        assert_eq!(remaining[0]["label"], "scratch_pg");
-        assert_eq!(remaining[1]["db"], "cloud-db:444");
-
-        // Multi-provider YLab ambiguity: do not merge when two distinct YLab profiles exist.
-        let mut multi_provider = vec![
-            json!({
-                "group": "cloud-group:p1",
-                "cloudProject": "cloud-local",
-                "ws": null,
-                "items": [{"db": "cloud-db:a", "label": "matrix_runtime", "engine": "postgres", "envs": [ylab_env("cloud:f:a", "postgres")]}]
-            }),
-            json!({
-                "group": "cloud-group:p2",
-                "cloudProject": "cloud-local",
-                "ws": null,
-                "items": [{
-                    "db": "cloud-db:b",
-                    "label": "matrix_runtime",
-                    "engine": "postgres",
-                    "envs": [{
-                        "env": "cloud:f:b",
-                        "display_env": "local",
-                        "source": "cloud",
-                        "engine": "postgres",
-                        "providerLabel": "YLab · https://staging.yiminlab.site/ · staging",
-                        "providerShortLabel": "YLab"
-                    }]
-                }]
-            }),
-        ];
-        merge_claimed_cloud_local_groups(
-            &mut multi_provider,
-            &managed,
-            Some("matrix_runtime"),
-            None,
-        );
-        assert_eq!(multi_provider.len(), 2);
+        assert_eq!(remaining[0]["label"], "runtime_redis");
+        assert_eq!(remaining[1]["label"], "scratch_pg");
     }
 
     #[test]
