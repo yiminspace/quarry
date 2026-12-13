@@ -1150,7 +1150,11 @@ fn annotate_local_connections(host: &Host, payload: &mut Value) {
                     continue;
                 }
                 let key = env.get("key").and_then(Value::as_str).unwrap_or("");
-                if !managed_keys.contains(&(group_ws.clone(), key.to_owned())) {
+                let env_ws = env
+                    .get("workspace")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&group_ws);
+                if !managed_keys.contains(&(env_ws.to_owned(), key.to_owned())) {
                     continue;
                 }
                 let engine = env.get("engine").and_then(Value::as_str).unwrap_or("");
@@ -2094,5 +2098,28 @@ mod native_http_tests {
         ];
         fold_claimed_cloud_local_groups(&mut multi_provider, Some("matrix_runtime"), None);
         assert_eq!(multi_provider.len(), 2);
+    }
+
+    #[test]
+    fn env_workspace_takes_precedence_over_tilde_group_ws() {
+        let managed: std::collections::HashSet<(String, String)> = [(
+            "/Users/test/.config/quarry/brain".to_owned(),
+            "matrix_runtime_local".to_owned(),
+        )]
+        .into_iter()
+        .collect();
+        let group_ws = "~/.config/quarry/brain";
+        let env = json!({
+            "env": "local",
+            "key": "matrix_runtime_local",
+            "workspace": "/Users/test/.config/quarry/brain",
+            "engine": "postgres"
+        });
+        let key = env.get("key").and_then(Value::as_str).unwrap_or("");
+        let env_ws = env
+            .get("workspace")
+            .and_then(Value::as_str)
+            .unwrap_or(group_ws);
+        assert!(managed.contains(&(env_ws.to_owned(), key.to_owned())));
     }
 }
