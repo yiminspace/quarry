@@ -70,6 +70,9 @@ const COLOR_FUNC_RE = /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\s*\(/i;
 const HEX_COLOR_RE = /#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b/;
 const CSS_COLOR_DECL_RE = /^\s*(?:--[\w-]+|color|background(?:-color)?|border(?:-(?:top|right|bottom|left))?(?:-color)?|outline(?:-color)?|fill|stroke|caret-color|accent-color|text-decoration-color|box-shadow|text-shadow)\s*:\s*([^;{}]+)/i;
 const JSX_COLOR_STYLE_RE = /\b(?:color|background|backgroundColor|borderColor|borderTopColor|borderRightColor|borderBottomColor|borderLeftColor|outlineColor|fill|stroke)\s*[:=]\s*["'`]([^"'`]+)["'`]/g;
+const CSS_VAR_DECL_RE = /(--[a-zA-Z0-9_-]+)\s*:/g;
+const TS_CSS_VAR_SET_RE = /["'`](--[a-zA-Z0-9_-]+)["'`]\s*[:,]/g;
+const CSS_VAR_REF_RE = /var\(\s*(--[a-zA-Z0-9_-]+)\s*([,)])/g;
 
 /** Strip JS/CSS block and line comments while preserving newlines for line numbers. */
 export function stripComments(source, isCss) {
@@ -263,12 +266,92 @@ function walkSourceFiles(dir) {
   return out.sort();
 }
 
+function extractDeclaredCssVars(source, isCss) {
+  const stripped = stripComments(source, isCss);
+  const vars = new Set();
+  const re = isCss ? CSS_VAR_DECL_RE : TS_CSS_VAR_SET_RE;
+  re.lastIndex = 0;
+  let match;
+  while ((match = re.exec(stripped)) !== null) {
+    vars.add(match[1]);
+  }
+  return vars;
+}
+
+/** Collect all CSS custom properties declared by @yiminlab/voyage and this repo's web/src. */
+export function collectDeclaredCssVars(srcDir) {
+  const declared = new Set();
+  const webDir = path.dirname(srcDir);
+  const scriptWebDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const candidateVoyageDirs = [
+    path.join(webDir, "node_modules/@yiminlab/voyage"),
+    path.join(scriptWebDir, "node_modules/@yiminlab/voyage"),
+  ];
+  let voyageLoaded = false;
+  for (const voyageDir of candidateVoyageDirs) {
+    const cssFiles = ["tokens.css", "voyage.css"]
+      .map((name) => path.join(voyageDir, name))
+      .filter((p) => fs.existsSync(p));
+    if (cssFiles.length > 0) {
+      for (const cssPath of cssFiles) {
+        const css = fs.readFileSync(cssPath, "utf8");
+        for (const v of extractDeclaredCssVars(css, true)) {
+          declared.add(v);
+        }
+      }
+      voyageLoaded = true;
+      break;
+    }
+  }
+  for (const file of walkSourceFiles(srcDir)) {
+    const source = fs.readFileSync(file, "utf8");
+    for (const v of extractDeclaredCssVars(source, file.endsWith(".css"))) {
+      declared.add(v);
+    }
+  }
+  return { declared, voyageLoaded };
+}
+
+/** Reject `var(--xxx)` references without fallback when `--xxx` is undeclared. */
+export function checkCssCustomProperties(source, filename, declaredVars) {
+  const isCss = filename.endsWith(".css");
+  const stripped = stripComments(source, isCss);
+  const lines = stripped.split("\n");
+  const errors = [];
+
+  for (let idx = 0; idx < lines.length; idx += 1) {
+    const line = lines[idx];
+    const lineNo = idx + 1;
+    CSS_VAR_REF_RE.lastIndex = 0;
+    let match;
+    while ((match = CSS_VAR_REF_RE.exec(line)) !== null) {
+      const varName = match[1];
+      const delimiter = match[2];
+      if (delimiter === ")" && !declaredVars.has(varName)) {
+        errors.push(
+          `${filename}:${lineNo}: undefined CSS custom property '${varName}' without fallback (declare in CSS or use a Voyage token)`,
+        );
+      }
+    }
+  }
+  return errors;
+}
+
 export function runAll(srcDir) {
   const errors = [];
+  const { declared, voyageLoaded } = collectDeclaredCssVars(srcDir);
+  if (!voyageLoaded) {
+    errors.push(
+      "node_modules/@yiminlab/voyage/{tokens,voyage}.css not found; run npm install before checking CSS variables",
+    );
+  }
   for (const file of walkSourceFiles(srcDir)) {
     const rel = path.relative(path.dirname(srcDir), file);
     const source = fs.readFileSync(file, "utf8");
     errors.push(...checkDesignTokens(source, rel));
+    if (voyageLoaded) {
+      errors.push(...checkCssCustomProperties(source, rel, declared));
+    }
     errors.push(...checkStorageKeys(source, rel));
     errors.push(...checkSqlWriteSites(source, rel));
     if (rel === "src/store/uiStore.ts") {

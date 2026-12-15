@@ -2,6 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  checkCssCustomProperties,
   checkDesignTokens,
   checkProductionPolicy,
   checkSqlWriteSites,
@@ -33,6 +34,13 @@ describe("frontend static invariants", () => {
       }
     `;
     expect(checkDesignTokens(valid, "App.css")).toEqual([]);
+  });
+
+  it("rejects undefined CSS custom properties without fallback", () => {
+    const declared = new Set(["--fg", "--acc"]);
+    expect(checkCssCustomProperties(".btn { color: var(--missing-token); }", "App.css", declared).length).toBe(1);
+    expect(checkCssCustomProperties(".btn { color: var(--missing-token, var(--fg)); }", "App.css", declared)).toEqual([]);
+    expect(checkCssCustomProperties(".btn { color: var(--fg); }", "App.css", declared)).toEqual([]);
   });
 
   it("rejects literal colors in TSX inline styles and props", () => {
