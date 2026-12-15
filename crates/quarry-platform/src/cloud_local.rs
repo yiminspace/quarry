@@ -70,7 +70,7 @@ const DEFAULT_IMAGES: &[&str] = &[
     "redis/redis-stack-server:",
     "valkey/valkey:",
 ];
-const MAX_TUNNELS_PER_USER: usize = 32;
+const MAX_TUNNELS_PER_USER: usize = 128;
 
 impl CloudLocalOptions {
     pub fn validate(&self) -> std::result::Result<(), String> {
@@ -896,5 +896,31 @@ mod tests {
         let mut bad = options();
         bad.ports = [80, 90];
         assert!(bad.validate().is_err());
+    }
+    #[tokio::test]
+    async fn tunnel_slots_enforce_per_user_cap_and_release_on_drop() {
+        let dir = tempfile::tempdir().unwrap();
+        let locals = locals(dir.path());
+        let id = seed(&locals, "alice", "dind");
+        let alice = Principal {
+            id: "alice".into(),
+            permissions: vec![],
+            roles: vec![],
+        };
+        let ticket = locals.ticket(&alice, &id).await.unwrap()["ticket"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert_eq!(MAX_TUNNELS_PER_USER, 128);
+        let mut slots = Vec::with_capacity(MAX_TUNNELS_PER_USER);
+        for _ in 0..MAX_TUNNELS_PER_USER {
+            let (_, slot) = locals.open_tunnel(&ticket).await.unwrap();
+            slots.push(slot);
+        }
+        assert_eq!(locals.open_tunnel(&ticket).await.err().unwrap().status, 429);
+        slots.pop();
+        let (_, reopened) = locals.open_tunnel(&ticket).await.unwrap();
+        drop(reopened);
+        drop(slots);
     }
 }

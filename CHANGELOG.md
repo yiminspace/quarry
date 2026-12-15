@@ -7,6 +7,8 @@ pre-1.0 history followed the earlier development policy.
 
 ## [Unreleased]
 
+- Raise the per-user Cloud Local tunnel concurrency limit (`MAX_TUNNELS_PER_USER`) from 32 to 128 to accommodate multi-worktree local development pools sharing PostgreSQL and Redis tunnels.
+
 - Restrict native binary release builds and `install.sh` to macOS Apple Silicon (`arm64`) to reduce release build time (hosted Docker image builds remain unchanged).
 
 - Improve CLI discoverability and ergonomics: document all subcommands and options with examples in `--help`, support `db@env` shorthand and "Did you mean" suggestions on target lookup, fall back to a unique local target with a stderr notice when cloud discovery is unavailable, add `--filter` and `--verbose` to `qy connections` (hiding long resource IDs in compact table mode and labeling cloud groups distinctly), add `--search` and `--show-sql` to `qy list`, add `qy maintenance prune` for cleaning old backups, and include missing key paths and stderr tails in SSH tunnel errors.
