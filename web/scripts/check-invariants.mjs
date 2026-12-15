@@ -70,6 +70,11 @@ const COLOR_FUNC_RE = /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\s*\(/i;
 const HEX_COLOR_RE = /#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\b/;
 const CSS_COLOR_DECL_RE = /^\s*(?:--[\w-]+|color|background(?:-color)?|border(?:-(?:top|right|bottom|left))?(?:-color)?|outline(?:-color)?|fill|stroke|caret-color|accent-color|text-decoration-color|box-shadow|text-shadow)\s*:\s*([^;{}]+)/i;
 const JSX_COLOR_STYLE_RE = /\b(?:color|background|backgroundColor|borderColor|borderTopColor|borderRightColor|borderBottomColor|borderLeftColor|outlineColor|fill|stroke)\s*[:=]\s*["'`]([^"'`]+)["'`]/g;
+const CSS_VAR_DECL_RE = /(--[a-zA-Z0-9_-]+)\s*:/g;
+const TS_CSS_VAR_SET_RE = /(?:\.setProperty\(\s*["'`](--[a-zA-Z0-9_-]+)["'`]\s*,|[{,]\s*["'`](--[a-zA-Z0-9_-]+)["'`]\s*:)/g;
+const CSS_VAR_REF_RE = /var\(\s*(--[a-zA-Z0-9_-]+)\s*([,)])/g;
+const VOYAGE_MODE_SEL_RE = /^\.vg\[data-mode=['"](dark|light)['"]\]$/;
+const VOYAGE_THEME_MODE_SEL_RE = /^\.vg(?:\[data-theme=['"]([a-z0-9-]+)['"]\]\[data-mode=['"](dark|light)['"]\]|\[data-mode=['"](dark|light)['"]\]\[data-theme=['"]([a-z0-9-]+)['"]\])$/;
 
 /** Strip JS/CSS block and line comments while preserving newlines for line numbers. */
 export function stripComments(source, isCss) {
@@ -263,12 +268,169 @@ function walkSourceFiles(dir) {
   return out.sort();
 }
 
+function extractDeclaredCssVars(source, isCss) {
+  const stripped = stripComments(source, isCss);
+  const vars = new Set();
+  const re = isCss ? CSS_VAR_DECL_RE : TS_CSS_VAR_SET_RE;
+  re.lastIndex = 0;
+  let match;
+  while ((match = re.exec(stripped)) !== null) {
+    const varName = match[1] || match[2];
+    if (varName) vars.add(varName);
+  }
+  return vars;
+}
+
+function intersectSets(sets) {
+  if (sets.length === 0) return new Set();
+  const [first, ...rest] = sets;
+  const out = new Set();
+  for (const item of first) {
+    if (rest.every((s) => s.has(item))) out.add(item);
+  }
+  return out;
+}
+
+/**
+ * Extract only unconditionally available CSS custom properties from Voyage CSS:
+ * - `.vg` / `:root` global rules
+ * - intersection of `.vg[data-mode='dark']` and `.vg[data-mode='light']`
+ * - intersection across all `.vg[data-theme=...][data-mode=...]` theme-matrix blocks
+ * Conditional style/tone overrides (e.g. `--line2-c`, `--blur`) and scoped
+ * component/exam blocks (`.vg-exam`, `.vg-iconbtn`, `.vg-spinner-*`) are excluded.
+ */
+function extractVoyageGlobalCssVars(cssSources) {
+  const globalVars = new Set();
+  const modeBuckets = new Map();
+  const themeModeBuckets = new Map();
+
+  for (const rawCss of cssSources) {
+    const stripped = stripComments(rawCss, true);
+    let i = 0;
+    while (i < stripped.length) {
+      const openIdx = stripped.indexOf("{", i);
+      if (openIdx === -1) break;
+      const header = stripped.slice(i, openIdx).trim();
+      let depth = 1;
+      let j = openIdx + 1;
+      while (j < stripped.length && depth > 0) {
+        if (stripped[j] === "{") depth += 1;
+        else if (stripped[j] === "}") depth -= 1;
+        j += 1;
+      }
+      const body = stripped.slice(openIdx + 1, j - 1);
+      i = j;
+
+      if (!header || header.startsWith("@")) continue;
+      const decls = extractDeclaredCssVars(body, true);
+      if (decls.size === 0) continue;
+
+      for (const rawSel of header.split(",")) {
+        const sel = rawSel.trim().replace(/\s+/g, " ");
+        if (sel === ".vg" || sel === ":root") {
+          for (const v of decls) globalVars.add(v);
+          continue;
+        }
+        const modeMatch = sel.match(VOYAGE_MODE_SEL_RE);
+        if (modeMatch) {
+          const mode = modeMatch[1];
+          if (!modeBuckets.has(mode)) modeBuckets.set(mode, new Set());
+          for (const v of decls) modeBuckets.get(mode).add(v);
+          continue;
+        }
+        const tmMatch = sel.match(VOYAGE_THEME_MODE_SEL_RE);
+        if (tmMatch) {
+          const theme = tmMatch[1] || tmMatch[4];
+          const mode = tmMatch[2] || tmMatch[3];
+          const key = `${theme}:${mode}`;
+          if (!themeModeBuckets.has(key)) themeModeBuckets.set(key, new Set());
+          for (const v of decls) themeModeBuckets.get(key).add(v);
+        }
+      }
+    }
+  }
+
+  if (modeBuckets.has("dark") && modeBuckets.has("light")) {
+    for (const v of intersectSets([modeBuckets.get("dark"), modeBuckets.get("light")])) {
+      globalVars.add(v);
+    }
+  }
+  if (themeModeBuckets.size > 0) {
+    for (const v of intersectSets([...themeModeBuckets.values()])) {
+      globalVars.add(v);
+    }
+  }
+  return globalVars;
+}
+
+/** Collect all CSS custom properties unconditionally available from @yiminlab/voyage and this repo's web/src. */
+export function collectDeclaredCssVars(srcDir) {
+  const declared = new Set();
+  const webDir = path.dirname(srcDir);
+  const scriptWebDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const candidateVoyageDirs = [
+    path.join(webDir, "node_modules/@yiminlab/voyage"),
+    path.join(scriptWebDir, "node_modules/@yiminlab/voyage"),
+  ];
+  let voyageLoaded = false;
+  for (const voyageDir of candidateVoyageDirs) {
+    const cssFiles = ["tokens.css", "voyage.css"]
+      .map((name) => path.join(voyageDir, name))
+      .filter((p) => fs.existsSync(p));
+    if (cssFiles.length > 0) {
+      const cssSources = cssFiles.map((cssPath) => fs.readFileSync(cssPath, "utf8"));
+      for (const v of extractVoyageGlobalCssVars(cssSources)) {
+        declared.add(v);
+      }
+      voyageLoaded = true;
+      break;
+    }
+  }
+  for (const file of walkSourceFiles(srcDir)) {
+    const source = fs.readFileSync(file, "utf8");
+    for (const v of extractDeclaredCssVars(source, file.endsWith(".css"))) {
+      declared.add(v);
+    }
+  }
+  return { declared, voyageLoaded };
+}
+
+/** Reject `var(--xxx)` references without fallback when `--xxx` is undeclared. */
+export function checkCssCustomProperties(source, filename, declaredVars) {
+  const isCss = filename.endsWith(".css");
+  const stripped = stripComments(source, isCss);
+  const errors = [];
+
+  CSS_VAR_REF_RE.lastIndex = 0;
+  let match;
+  while ((match = CSS_VAR_REF_RE.exec(stripped)) !== null) {
+    const varName = match[1];
+    const delimiter = match[2];
+    if (delimiter === ")" && !declaredVars.has(varName)) {
+      const lineNo = stripped.slice(0, match.index).split("\n").length;
+      errors.push(
+        `${filename}:${lineNo}: undefined CSS custom property '${varName}' without fallback (declare in CSS or use a Voyage token)`,
+      );
+    }
+  }
+  return errors;
+}
+
 export function runAll(srcDir) {
   const errors = [];
+  const { declared, voyageLoaded } = collectDeclaredCssVars(srcDir);
+  if (!voyageLoaded) {
+    errors.push(
+      "node_modules/@yiminlab/voyage/{tokens,voyage}.css not found; run npm install before checking CSS variables",
+    );
+  }
   for (const file of walkSourceFiles(srcDir)) {
     const rel = path.relative(path.dirname(srcDir), file);
     const source = fs.readFileSync(file, "utf8");
     errors.push(...checkDesignTokens(source, rel));
+    if (voyageLoaded) {
+      errors.push(...checkCssCustomProperties(source, rel, declared));
+    }
     errors.push(...checkStorageKeys(source, rel));
     errors.push(...checkSqlWriteSites(source, rel));
     if (rel === "src/store/uiStore.ts") {

@@ -2,10 +2,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
+  checkCssCustomProperties,
   checkDesignTokens,
   checkProductionPolicy,
   checkSqlWriteSites,
   checkStorageKeys,
+  collectDeclaredCssVars,
   runAll,
 } from "./check-invariants.mjs";
 
@@ -33,6 +35,37 @@ describe("frontend static invariants", () => {
       }
     `;
     expect(checkDesignTokens(valid, "App.css")).toEqual([]);
+  });
+
+  it("rejects undefined CSS custom properties without fallback including multiline var()", () => {
+    const declared = new Set(["--fg", "--acc"]);
+    expect(checkCssCustomProperties(".btn { color: var(--missing-token); }", "App.css", declared).length).toBe(1);
+    expect(checkCssCustomProperties(".btn {\n  color: var(\n    --missing-token\n  );\n}", "App.css", declared)).toEqual([
+      "App.css:2: undefined CSS custom property '--missing-token' without fallback (declare in CSS or use a Voyage token)",
+    ]);
+    expect(checkCssCustomProperties(".btn { color: var(--missing-token, var(--fg)); }", "App.css", declared)).toEqual([]);
+    expect(checkCssCustomProperties(".btn { color: var(--fg); }", "App.css", declared)).toEqual([]);
+  });
+
+  it("collects unconditional Voyage and app CSS vars without CLI flags or scoped/conditional overrides", () => {
+    const { declared, voyageLoaded } = collectDeclaredCssVars(SRC_DIR);
+    expect(voyageLoaded).toBe(true);
+    // Unconditional Voyage base/global/matrix tokens & app tokens
+    expect(declared.has("--fg")).toBe(true);
+    expect(declared.has("--accent")).toBe(true);
+    expect(declared.has("--ok-fg")).toBe(true);
+    expect(declared.has("--vg-mono")).toBe(true);
+    expect(declared.has("--ui-line")).toBe(true);
+    // CLI flags in queryLink.ts must not pollute declared CSS vars
+    expect(declared.has("--workspace")).toBe(false);
+    expect(declared.has("--env")).toBe(false);
+    expect(declared.has("--sql")).toBe(false);
+    // Conditional style overrides & scoped exam/component tokens must not be treated as globally available
+    expect(declared.has("--line2-c")).toBe(false);
+    expect(declared.has("--blur")).toBe(false);
+    expect(declared.has("--vg-exam-ink")).toBe(false);
+    expect(declared.has("--vg-ctl-h")).toBe(false);
+    expect(declared.has("--vg-spinner-size")).toBe(false);
   });
 
   it("rejects literal colors in TSX inline styles and props", () => {

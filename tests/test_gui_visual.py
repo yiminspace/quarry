@@ -42,7 +42,7 @@ LIGHT = {
     "bg0": "rgb(244, 243, 238)",   # #f4f3ee
     "bg1": "rgb(255, 255, 255)",   # #ffffff
     "fg": "rgb(28, 28, 25)",       # #1c1c19
-    "accent": "rgb(176, 106, 52)", # #b06a34
+    "accent": "rgb(166, 96, 43)",  # #a6602b
     "accent_ink": "rgb(255, 255, 255)",  # #ffffff
 }
 
@@ -720,7 +720,7 @@ def test_record_link_chrome_uses_theme_tokens(page, mode):
 @pytest.mark.parametrize('mode', ['dark', 'light'])
 def test_keeper_control_tokens(page, mode):
     page.evaluate("mode => document.documentElement.dataset.mode = mode", mode)
-    for state, token_fg, token_bg in [('ok', '--ok', '--ok-bg'), ('err', '--red-fg', '--red-bg'), ('', '--fg2', '--bg1')]:
+    for state, token_fg, token_bg in [('ok', '--ok-fg', '--ok-bg'), ('err', '--red-fg', '--red-bg'), ('', '--fg2', '--bg1')]:
         page.locator('#kaBadge').evaluate('''(el, state) => {
             el.classList.remove('ok', 'err'); if (state) el.classList.add(state);
         }''', state)
@@ -966,7 +966,7 @@ def test_platform_status_chrome_uses_theme_tokens(page_sqlite):
         _open_platform_status(page)
         for selector, prop, token in (
             ('.platform-connection > summary', 'backgroundColor', '--ok-bg'),
-            ('.platform-connection > summary', 'color', '--ok'),
+            ('.platform-connection > summary', 'color', '--ok-fg'),
             ('.platform-status', 'backgroundColor', '--surf-1'),
             ('.platform-status', 'color', '--fg2'),
         ):
