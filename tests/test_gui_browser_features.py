@@ -3237,7 +3237,7 @@ def test_update_badge_visible_and_dot_uses_accent_token_in_both_themes(_pw_brows
 
         assert dot_color() == "rgb(192, 130, 79)"  # dark theme --accent (#c0824f)
         page.locator(".vg-switcher-mode").click()
-        assert dot_color() == "rgb(176, 106, 52)"  # light theme --accent (#b06a34)
+        assert dot_color() == "rgb(166, 96, 43)"  # light theme --accent (#a6602b)
     finally:
         ctx.close()
 
