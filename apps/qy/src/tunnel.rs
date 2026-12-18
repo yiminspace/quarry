@@ -23,7 +23,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
-use tokio::sync::{Mutex, mpsc, oneshot, watch};
+use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
 use tokio_tungstenite::tungstenite::{
     Error as WsError, Message,
     client::IntoClientRequest,
@@ -388,9 +388,13 @@ async fn bridge_socket(
     socket: ClientWs,
     tcp: tokio::net::TcpStream,
     keepalive: TunnelKeepalive,
+    cancel: CancellationToken,
 ) -> Result<()> {
     let _ = tcp.set_nodelay(true);
-    pump_ws_io(socket, tcp, keepalive).await;
+    tokio::select! {
+        _ = cancel.cancelled() => {},
+        _ = pump_ws_io(socket, tcp, keepalive) => {},
+    }
     Ok(())
 }
 
@@ -399,27 +403,47 @@ async fn bridge_legacy(
     tickets: TicketSource,
     tcp: tokio::net::TcpStream,
     keepalive: TunnelKeepalive,
+    cancel: CancellationToken,
 ) -> Result<()> {
-    let opened = open_with_source(&url, &tickets, false).await?;
-    bridge_socket(opened.socket, tcp, keepalive).await
+    let opened = tokio::select! {
+        _ = cancel.cancelled() => return Ok(()),
+        res = open_with_source(&url, &tickets, false) => res?,
+    };
+    bridge_socket(opened.socket, tcp, keepalive, cancel).await
+}
+
+struct MuxStreamGuard {
+    stream: yamux::Stream,
+    _permit: OwnedSemaphorePermit,
+}
+
+enum OpenStreamError {
+    Capacity,
+    Broken,
 }
 
 struct MuxSession {
     open_tx: mpsc::Sender<oneshot::Sender<std::result::Result<yamux::Stream, String>>>,
+    stream_permits: Arc<Semaphore>,
     closed_rx: watch::Receiver<bool>,
     cancel: CancellationToken,
 }
 
 impl MuxSession {
-    fn spawn(socket: ClientWs, keepalive: TunnelKeepalive) -> Arc<Self> {
+    fn spawn(socket: ClientWs, keepalive: TunnelKeepalive, max_streams: usize) -> Arc<Self> {
+        let max_streams = max_streams.max(2);
         let (io_mux, io_ws) = tokio::io::duplex(DUPLEX_BUFFER_BYTES);
         let mut conn = yamux::Connection::new(
             io_mux.compat(),
-            yamux_config(CLIENT_MUX_MAX_STREAMS),
+            yamux_config(max_streams),
             yamux::Mode::Client,
         );
         let (open_tx, mut open_rx) =
             mpsc::channel::<oneshot::Sender<std::result::Result<yamux::Stream, String>>>(128);
+        // Keep active streams strictly below `max_streams` so a burst of local
+        // connections applies backpressure instead of triggering yamux's fatal
+        // `ConnectionError::TooManyStreams` across the whole WebSocket.
+        let stream_permits = Arc::new(Semaphore::new(max_streams - 1));
         let (closed_tx, closed_rx) = watch::channel(false);
         let cancel = CancellationToken::new();
         let task_cancel = cancel.clone();
@@ -431,40 +455,48 @@ impl MuxSession {
                     oneshot::Sender<std::result::Result<yamux::Stream, String>>,
                 > = None;
                 let _ = poll_fn(|cx| {
-                    // Always drain inbound/control frames so yamux makes progress.
                     loop {
-                        match conn.poll_next_inbound(cx) {
-                            Poll::Ready(Some(Ok(_unexpected))) => {}
-                            Poll::Ready(Some(Err(err))) => return Poll::Ready(Err(err)),
-                            Poll::Ready(None) => return Poll::Ready(Ok(())),
-                            Poll::Pending => break,
-                        }
-                    }
-                    loop {
-                        if pending.is_none() {
-                            match open_rx.poll_recv(cx) {
-                                Poll::Ready(Some(reply)) => pending = Some(reply),
-                                Poll::Ready(None) => return conn.poll_close(cx),
+                        // Drain inbound/control frames and ensure newly-pushed
+                        // outbound stream receivers are polled so their wakers
+                        // are registered with the task before returning Pending.
+                        loop {
+                            match conn.poll_next_inbound(cx) {
+                                Poll::Ready(Some(Ok(_unexpected))) => {}
+                                Poll::Ready(Some(Err(err))) => return Poll::Ready(Err(err)),
+                                Poll::Ready(None) => return Poll::Ready(Ok(())),
                                 Poll::Pending => break,
                             }
                         }
-                        if let Some(reply) = pending.take() {
-                            match conn.poll_new_outbound(cx) {
-                                Poll::Ready(Ok(stream)) => {
-                                    let _ = reply.send(Ok(stream));
+                        let mut opened_any = false;
+                        loop {
+                            if pending.is_none() {
+                                match open_rx.poll_recv(cx) {
+                                    Poll::Ready(Some(reply)) => pending = Some(reply),
+                                    Poll::Ready(None) => return conn.poll_close(cx),
+                                    Poll::Pending => break,
                                 }
-                                Poll::Ready(Err(err)) => {
-                                    let _ = reply.send(Err(err.to_string()));
-                                    return Poll::Ready(Err(err));
-                                }
-                                Poll::Pending => {
-                                    pending = Some(reply);
-                                    break;
+                            }
+                            if let Some(reply) = pending.take() {
+                                match conn.poll_new_outbound(cx) {
+                                    Poll::Ready(Ok(stream)) => {
+                                        let _ = reply.send(Ok(stream));
+                                        opened_any = true;
+                                    }
+                                    Poll::Ready(Err(err)) => {
+                                        let _ = reply.send(Err(err.to_string()));
+                                        return Poll::Ready(Err(err));
+                                    }
+                                    Poll::Pending => {
+                                        pending = Some(reply);
+                                        break;
+                                    }
                                 }
                             }
                         }
+                        if !opened_any {
+                            return Poll::Pending;
+                        }
                     }
-                    Poll::Pending
                 })
                 .await;
             };
@@ -479,6 +511,7 @@ impl MuxSession {
 
         Arc::new(Self {
             open_tx,
+            stream_permits,
             closed_rx,
             cancel,
         })
@@ -497,17 +530,35 @@ impl MuxSession {
         }
     }
 
-    async fn open_stream(&self) -> std::result::Result<yamux::Stream, ()> {
+    async fn open_stream(&self) -> std::result::Result<MuxStreamGuard, OpenStreamError> {
+        let permit = tokio::select! {
+            _ = self.cancel.cancelled() => return Err(OpenStreamError::Broken),
+            res = tokio::time::timeout(
+                OPEN_STREAM_TIMEOUT,
+                self.stream_permits.clone().acquire_owned(),
+            ) => match res {
+                Ok(Ok(permit)) => permit,
+                Ok(Err(_)) => return Err(OpenStreamError::Broken),
+                Err(_) => return Err(OpenStreamError::Capacity),
+            },
+        };
+        if self.is_closed() {
+            return Err(OpenStreamError::Broken);
+        }
         let (tx, rx) = oneshot::channel();
         tokio::time::timeout(OPEN_STREAM_TIMEOUT, self.open_tx.send(tx))
             .await
-            .map_err(|_| ())?
-            .map_err(|_| ())?;
-        tokio::time::timeout(OPEN_STREAM_TIMEOUT, rx)
+            .map_err(|_| OpenStreamError::Broken)?
+            .map_err(|_| OpenStreamError::Broken)?;
+        let stream = tokio::time::timeout(OPEN_STREAM_TIMEOUT, rx)
             .await
-            .map_err(|_| ())?
-            .map_err(|_| ())?
-            .map_err(|_| ())
+            .map_err(|_| OpenStreamError::Broken)?
+            .map_err(|_| OpenStreamError::Broken)?
+            .map_err(|_| OpenStreamError::Broken)?;
+        Ok(MuxStreamGuard {
+            stream,
+            _permit: permit,
+        })
     }
 
     fn shutdown(&self) {
@@ -516,7 +567,7 @@ impl MuxSession {
 }
 
 enum ClientChannel {
-    Mux(yamux::Stream),
+    Mux(MuxStreamGuard),
     Legacy(Box<ClientWs>),
 }
 
@@ -524,6 +575,7 @@ struct MuxManager {
     url: url::Url,
     tickets: TicketSource,
     keepalive: TunnelKeepalive,
+    max_streams: usize,
     session: Mutex<Option<Arc<MuxSession>>>,
     connect_lock: Mutex<()>,
     cancel: CancellationToken,
@@ -534,13 +586,15 @@ impl MuxManager {
         url: url::Url,
         tickets: TicketSource,
         keepalive: TunnelKeepalive,
+        max_streams: usize,
         initial_socket: ClientWs,
     ) -> Arc<Self> {
-        let session = MuxSession::spawn(initial_socket, keepalive);
+        let session = MuxSession::spawn(initial_socket, keepalive, max_streams);
         Arc::new(Self {
             url,
             tickets,
             keepalive,
+            max_streams,
             session: Mutex::new(Some(session)),
             connect_lock: Mutex::new(()),
             cancel: CancellationToken::new(),
@@ -576,6 +630,9 @@ impl MuxManager {
                         break;
                     }
                     Err(error) => {
+                        if manager.cancel.is_cancelled() {
+                            break;
+                        }
                         eprintln!(
                             "Tunnel reconnecting in {}ms: {}",
                             backoff.as_millis(),
@@ -592,76 +649,158 @@ impl MuxManager {
         });
     }
 
+    async fn open_cancellable(&self) -> Result<OpenedSocket> {
+        tokio::select! {
+            _ = self.cancel.cancelled() => Err(failure(503, "cancelled", "Tunnel stopped")),
+            res = open_with_source(&self.url, &self.tickets, true) => res,
+        }
+    }
+
+    async fn replace_session(&self, replacement: Option<Arc<MuxSession>>) {
+        let previous = {
+            let mut guard = self.session.lock().await;
+            std::mem::replace(&mut *guard, replacement)
+        };
+        if let Some(old) = previous {
+            old.shutdown();
+        }
+    }
+
     async fn ensure_connected(&self) -> Result<bool> {
         let _guard = self.connect_lock.lock().await;
+        if self.cancel.is_cancelled() {
+            return Err(failure(503, "cancelled", "Tunnel stopped"));
+        }
         if let Some(existing) = self.session.lock().await.as_ref()
             && !existing.is_closed()
         {
             return Ok(true);
         }
-        let opened = open_with_source(&self.url, &self.tickets, true).await?;
+        let opened = self.open_cancellable().await?;
+        if self.cancel.is_cancelled() {
+            let mut ws = opened.socket;
+            let _ = ws.close(None).await;
+            return Err(failure(503, "cancelled", "Tunnel stopped"));
+        }
         if opened.mux {
-            let fresh = MuxSession::spawn(opened.socket, self.keepalive);
-            *self.session.lock().await = Some(fresh);
+            let fresh = MuxSession::spawn(opened.socket, self.keepalive, self.max_streams);
+            self.replace_session(Some(fresh)).await;
             Ok(true)
         } else {
             let mut ws = opened.socket;
             let _ = ws.close(None).await;
-            *self.session.lock().await = None;
+            self.replace_session(None).await;
             Ok(false)
         }
     }
 
     async fn open_channel(&self) -> Result<ClientChannel> {
+        let mut failed_session: Option<Arc<MuxSession>> = None;
         if let Some(existing) = self.session.lock().await.clone()
             && !existing.is_closed()
-            && let Ok(stream) = existing.open_stream().await
         {
-            return Ok(ClientChannel::Mux(stream));
+            match existing.open_stream().await {
+                Ok(guard) => return Ok(ClientChannel::Mux(guard)),
+                Err(OpenStreamError::Capacity) => {
+                    return Err(failure(429, "busy", "Too many open tunnel connections"));
+                }
+                Err(OpenStreamError::Broken) => {
+                    failed_session = Some(existing);
+                }
+            }
         }
 
-        // Session missing, closed, or just broke: serialize reconnection so
+        // Session missing, closed, or timed out: serialize reconnection so
         // concurrent local connects share a single new WebSocket.
-        let _guard = self.connect_lock.lock().await;
-        if let Some(existing) = self.session.lock().await.clone()
-            && !existing.is_closed()
-            && let Ok(stream) = existing.open_stream().await
-        {
-            return Ok(ClientChannel::Mux(stream));
+        let guard = self.connect_lock.lock().await;
+        if self.cancel.is_cancelled() {
+            return Err(failure(503, "cancelled", "Tunnel stopped"));
         }
-        let opened = open_with_source(&self.url, &self.tickets, true).await?;
+        let candidate = {
+            let current = self.session.lock().await.clone();
+            current.filter(|existing| {
+                !existing.is_closed()
+                    && !failed_session
+                        .as_ref()
+                        .is_some_and(|failed| Arc::ptr_eq(failed, existing))
+            })
+        };
+        if let Some(fresh_existing) = candidate {
+            // Release connect_lock before awaiting stream creation on the
+            // session another task just established.
+            drop(guard);
+            return match fresh_existing.open_stream().await {
+                Ok(stream) => Ok(ClientChannel::Mux(stream)),
+                Err(OpenStreamError::Capacity) => {
+                    Err(failure(429, "busy", "Too many open tunnel connections"))
+                }
+                Err(OpenStreamError::Broken) => Err(failure(
+                    503,
+                    "unavailable",
+                    "Tunnel stream could not be opened",
+                )),
+            };
+        }
+
+        let opened = self.open_cancellable().await?;
+        if self.cancel.is_cancelled() {
+            let mut ws = opened.socket;
+            let _ = ws.close(None).await;
+            return Err(failure(503, "cancelled", "Tunnel stopped"));
+        }
         if !opened.mux {
-            *self.session.lock().await = None;
+            self.replace_session(None).await;
             return Ok(ClientChannel::Legacy(Box::new(opened.socket)));
         }
-        let fresh = MuxSession::spawn(opened.socket, self.keepalive);
-        *self.session.lock().await = Some(fresh.clone());
-        drop(_guard);
+        let fresh = MuxSession::spawn(opened.socket, self.keepalive, self.max_streams);
+        self.replace_session(Some(fresh.clone())).await;
+        drop(guard);
 
-        fresh
-            .open_stream()
-            .await
-            .map(ClientChannel::Mux)
-            .map_err(|()| failure(503, "unavailable", "Tunnel stream could not be opened"))
+        match fresh.open_stream().await {
+            Ok(stream) => Ok(ClientChannel::Mux(stream)),
+            Err(OpenStreamError::Capacity) => {
+                Err(failure(429, "busy", "Too many open tunnel connections"))
+            }
+            Err(OpenStreamError::Broken) => Err(failure(
+                503,
+                "unavailable",
+                "Tunnel stream could not be opened",
+            )),
+        }
     }
 
     async fn shutdown(&self) {
         self.cancel.cancel();
-        if let Some(session) = self.session.lock().await.take() {
-            session.shutdown();
-        }
+        // Wait for any in-flight reconnect to observe cancellation and exit
+        // before draining the active session, preventing late session leaks.
+        let _guard = self.connect_lock.lock().await;
+        self.replace_session(None).await;
     }
 }
 
-async fn bridge_mux_tcp(manager: Arc<MuxManager>, mut tcp: tokio::net::TcpStream) -> Result<()> {
+async fn bridge_mux_tcp(
+    manager: Arc<MuxManager>,
+    mut tcp: tokio::net::TcpStream,
+    cancel: CancellationToken,
+) -> Result<()> {
     let _ = tcp.set_nodelay(true);
-    match manager.open_channel().await? {
-        ClientChannel::Mux(stream) => {
+    let channel = tokio::select! {
+        _ = cancel.cancelled() => return Ok(()),
+        res = manager.open_channel() => res?,
+    };
+    match channel {
+        ClientChannel::Mux(guard) => {
+            let MuxStreamGuard { stream, _permit } = guard;
             let mut stream = stream.compat();
-            let _ = tokio::io::copy_bidirectional(&mut tcp, &mut stream).await;
+            tokio::select! {
+                _ = cancel.cancelled() => {},
+                _ = tokio::io::copy_bidirectional(&mut tcp, &mut stream) => {},
+            }
             Ok(())
         }
-        ClientChannel::Legacy(socket) => bridge_socket(*socket, tcp, manager.keepalive).await,
+        ClientChannel::Legacy(socket) => {
+            bridge_socket(*socket, tcp, manager.keepalive, cancel).await
+        }
     }
 }
 
@@ -689,8 +828,15 @@ where
         callback(bound_port)?;
     }
 
+    let listener_cancel = CancellationToken::new();
     let mux_manager = if initial.mux {
-        let manager = MuxManager::new(url.clone(), tickets.clone(), keepalive, initial.socket);
+        let manager = MuxManager::new(
+            url.clone(),
+            tickets.clone(),
+            keepalive,
+            CLIENT_MUX_MAX_STREAMS,
+            initial.socket,
+        );
         manager.spawn_supervisor();
         Some(manager)
     } else {
@@ -720,22 +866,25 @@ where
                 };
                 if let Some(manager) = &mux_manager {
                     let manager = Arc::clone(manager);
+                    let task_cancel = listener_cancel.child_token();
                     tokio::spawn(async move {
-                        if let Err(error) = bridge_mux_tcp(manager, tcp).await {
+                        if let Err(error) = bridge_mux_tcp(manager, tcp, task_cancel).await {
                             eprintln!("Tunnel connection failed: {}", error.message);
                         }
                     });
                 } else {
                     let url = url.clone();
                     let tickets = tickets.clone();
+                    let task_cancel = listener_cancel.child_token();
                     tokio::spawn(async move {
-                        if let Err(error) = bridge_legacy(url, tickets, tcp, keepalive).await {
+                        if let Err(error) = bridge_legacy(url, tickets, tcp, keepalive, task_cancel).await {
                             eprintln!("Tunnel connection failed: {}", error.message);
                         }
                     });
                 }
             }
             _ = &mut shutdown => {
+                listener_cancel.cancel();
                 if let Some(manager) = &mux_manager {
                     manager.shutdown().await;
                 }
@@ -1488,6 +1637,64 @@ mod tests {
 
         shutdown.cancel();
         client_task.await.unwrap();
+        server.abort();
+        backend.abort();
+    }
+
+    #[tokio::test]
+    async fn client_opens_second_stream_while_first_stream_stays_completely_idle() {
+        let (backend_port, backend) = spawn_echo_backend().await;
+        let (_dir, origin, ticket, resource_id, locals, server) =
+            spawn_hosted_server(backend_port, TunnelKeepalive::default()).await;
+
+        let (ready_tx, ready_rx) = oneshot::channel();
+        let shutdown = CancellationToken::new();
+        let listener_shutdown = shutdown.clone();
+        let ws_url = tunnel_url(&origin).unwrap();
+        let client_task = tokio::spawn(async move {
+            run_tunnel_listener(
+                ws_url,
+                TicketSource::Static(ticket),
+                0,
+                TunnelKeepalive::default(),
+                "Idle stream regression",
+                Some(Box::new(move |port| {
+                    let _ = ready_tx.send(port);
+                    Ok(())
+                })),
+                async move { listener_shutdown.cancelled().await },
+            )
+            .await
+            .unwrap();
+        });
+
+        let local_port = ready_rx.await.unwrap();
+
+        // Keep stream #1 open and completely idle (like a pooled DB connection).
+        let _idle_tcp1 = tokio::net::TcpStream::connect(("127.0.0.1", local_port))
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(80)).await;
+
+        // Open stream #2 while stream #1 produces zero traffic; must not hang!
+        let mut tcp2 = tokio::net::TcpStream::connect(("127.0.0.1", local_port))
+            .await
+            .unwrap();
+        tcp2.write_all(b"second-while-first-idle").await.unwrap();
+        let mut buf = [0u8; 23];
+        tokio::time::timeout(Duration::from_secs(2), tcp2.read_exact(&mut buf))
+            .await
+            .expect("second stream hung while first stream was idle")
+            .unwrap();
+        assert_eq!(&buf, b"second-while-first-idle");
+        assert_eq!(locals.active_tunnel_counts("alice", &resource_id), (1, 1));
+
+        drop(tcp2);
+        drop(_idle_tcp1);
+        shutdown.cancel();
+        client_task.await.unwrap();
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        assert_eq!(locals.active_tunnel_counts("alice", &resource_id), (0, 0));
         server.abort();
         backend.abort();
     }

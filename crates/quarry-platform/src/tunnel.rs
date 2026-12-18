@@ -498,34 +498,40 @@ mod tests {
             let mut pending: Option<tokio::sync::oneshot::Sender<yamux::Stream>> = None;
             let _ = poll_fn(|cx| {
                 loop {
-                    match conn.poll_next_inbound(cx) {
-                        Poll::Ready(Some(Ok(_))) => {}
-                        Poll::Ready(Some(Err(_))) | Poll::Ready(None) => return Poll::Ready(()),
-                        Poll::Pending => break,
-                    }
-                }
-                loop {
-                    if pending.is_none() {
-                        match open_rx.poll_recv(cx) {
-                            Poll::Ready(Some(tx)) => pending = Some(tx),
-                            Poll::Ready(None) => return Poll::Ready(()),
+                    loop {
+                        match conn.poll_next_inbound(cx) {
+                            Poll::Ready(Some(Ok(_))) => {}
+                            Poll::Ready(Some(Err(_))) | Poll::Ready(None) => return Poll::Ready(()),
                             Poll::Pending => break,
                         }
                     }
-                    if let Some(tx) = pending.take() {
-                        match conn.poll_new_outbound(cx) {
-                            Poll::Ready(Ok(stream)) => {
-                                let _ = tx.send(stream);
+                    let mut opened_any = false;
+                    loop {
+                        if pending.is_none() {
+                            match open_rx.poll_recv(cx) {
+                                Poll::Ready(Some(tx)) => pending = Some(tx),
+                                Poll::Ready(None) => return Poll::Ready(()),
+                                Poll::Pending => break,
                             }
-                            Poll::Ready(Err(_)) => return Poll::Ready(()),
-                            Poll::Pending => {
-                                pending = Some(tx);
-                                break;
+                        }
+                        if let Some(tx) = pending.take() {
+                            match conn.poll_new_outbound(cx) {
+                                Poll::Ready(Ok(stream)) => {
+                                    let _ = tx.send(stream);
+                                    opened_any = true;
+                                }
+                                Poll::Ready(Err(_)) => return Poll::Ready(()),
+                                Poll::Pending => {
+                                    pending = Some(tx);
+                                    break;
+                                }
                             }
                         }
                     }
+                    if !opened_any {
+                        return Poll::Pending;
+                    }
                 }
-                Poll::Pending
             })
             .await;
         });
