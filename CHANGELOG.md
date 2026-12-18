@@ -7,6 +7,8 @@ pre-1.0 history followed the earlier development policy.
 
 ## [Unreleased]
 
+- Upgrade Cloud Local tunnels to negotiate single-WebSocket `yamux` multiplexing (`Sec-WebSocket-Protocol: quarry-tunnel-yamux-v1`) with automatic reconnection, bidirectional WebSocket Ping/Pong keepalive and dead-peer timeout eviction, configurable per-user and per-resource tunnel quotas (`max_tunnels_per_user`, `max_tunnels_per_resource`), and transparent fallback for older peers.
+
 - Raise the per-user Cloud Local tunnel concurrency limit (`MAX_TUNNELS_PER_USER`) from 32 to 128 to accommodate multi-worktree local development pools sharing PostgreSQL and Redis tunnels.
 
 - Restrict native binary release builds and `install.sh` to macOS Apple Silicon (`arm64`) to reduce release build time (hosted Docker image builds remain unchanged).

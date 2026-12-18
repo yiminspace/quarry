@@ -46,6 +46,10 @@ pub struct CloudLocalOptions {
     pub ticket_hours: u64,
     #[serde(default = "default_redis_databases")]
     pub redis_databases: u16,
+    #[serde(default = "default_max_tunnels_per_user")]
+    pub max_tunnels_per_user: usize,
+    #[serde(default = "default_max_tunnels_per_resource")]
+    pub max_tunnels_per_resource: usize,
 }
 fn publish_ip() -> String {
     "0.0.0.0".into()
@@ -62,6 +66,16 @@ fn ticket_hours() -> u64 {
 fn default_redis_databases() -> u16 {
     quarry_runtime::DEFAULT_REDIS_DATABASES
 }
+pub const DEFAULT_MAX_TUNNELS_PER_USER: usize = 512;
+pub const DEFAULT_MAX_TUNNELS_PER_RESOURCE: usize = 256;
+pub const MAX_TUNNELS_PER_USER_LIMIT: usize = 8192;
+pub const MAX_TUNNELS_PER_RESOURCE_LIMIT: usize = 4096;
+fn default_max_tunnels_per_user() -> usize {
+    DEFAULT_MAX_TUNNELS_PER_USER
+}
+fn default_max_tunnels_per_resource() -> usize {
+    DEFAULT_MAX_TUNNELS_PER_RESOURCE
+}
 const DEFAULT_IMAGES: &[&str] = &[
     "postgres:",
     "postgis/postgis:",
@@ -70,7 +84,6 @@ const DEFAULT_IMAGES: &[&str] = &[
     "redis/redis-stack-server:",
     "valkey/valkey:",
 ];
-const MAX_TUNNELS_PER_USER: usize = 128;
 
 impl CloudLocalOptions {
     pub fn validate(&self) -> std::result::Result<(), String> {
@@ -88,6 +101,19 @@ impl CloudLocalOptions {
             .contains(&self.redis_databases)
         {
             return Err("cloud_local.redis_databases must be between 16 and 256".into());
+        }
+        if self.max_tunnels_per_user == 0 || self.max_tunnels_per_user > MAX_TUNNELS_PER_USER_LIMIT
+        {
+            return Err(format!(
+                "cloud_local.max_tunnels_per_user must be between 1 and {MAX_TUNNELS_PER_USER_LIMIT}"
+            ));
+        }
+        if self.max_tunnels_per_resource == 0
+            || self.max_tunnels_per_resource > MAX_TUNNELS_PER_RESOURCE_LIMIT
+        {
+            return Err(format!(
+                "cloud_local.max_tunnels_per_resource must be between 1 and {MAX_TUNNELS_PER_RESOURCE_LIMIT}"
+            ));
         }
         if self
             .images
@@ -168,26 +194,40 @@ impl OwnedLocal {
     }
 }
 
+#[derive(Default)]
+struct TunnelRegistry {
+    by_user: HashMap<String, usize>,
+    by_resource: HashMap<(String, String), usize>,
+}
+
 #[derive(Clone)]
 pub struct CloudLocals {
     options: Arc<CloudLocalOptions>,
     service: Arc<QuarryService>,
     root: PathBuf,
-    tunnels: Arc<Mutex<HashMap<String, usize>>>,
+    tunnels: Arc<Mutex<TunnelRegistry>>,
 }
 /// Releases a tunnel slot when the connection ends.
 pub struct TunnelSlot {
-    tunnels: Arc<Mutex<HashMap<String, usize>>>,
+    tunnels: Arc<Mutex<TunnelRegistry>>,
     owner: String,
+    resource_id: String,
 }
 impl Drop for TunnelSlot {
     fn drop(&mut self) {
-        if let Ok(mut map) = self.tunnels.lock()
-            && let Some(count) = map.get_mut(&self.owner)
-        {
-            *count = count.saturating_sub(1);
-            if *count == 0 {
-                map.remove(&self.owner);
+        if let Ok(mut reg) = self.tunnels.lock() {
+            if let Some(count) = reg.by_user.get_mut(&self.owner) {
+                *count = count.saturating_sub(1);
+                if *count == 0 {
+                    reg.by_user.remove(&self.owner);
+                }
+            }
+            let key = (self.owner.clone(), self.resource_id.clone());
+            if let Some(count) = reg.by_resource.get_mut(&key) {
+                *count = count.saturating_sub(1);
+                if *count == 0 {
+                    reg.by_resource.remove(&key);
+                }
             }
         }
     }
@@ -214,8 +254,23 @@ impl CloudLocals {
             options: Arc::new(options),
             service,
             root,
-            tunnels: Arc::new(Mutex::new(HashMap::new())),
+            tunnels: Arc::new(Mutex::new(TunnelRegistry::default())),
         })
+    }
+    pub fn max_streams_per_mux_tunnel(&self) -> usize {
+        self.options.max_tunnels_per_resource.clamp(512, 1024)
+    }
+    pub fn active_tunnel_counts(&self, owner: &str, resource_id: &str) -> (usize, usize) {
+        let Ok(reg) = self.tunnels.lock() else {
+            return (0, 0);
+        };
+        let user_count = reg.by_user.get(owner).copied().unwrap_or(0);
+        let resource_count = reg
+            .by_resource
+            .get(&(owner.to_owned(), resource_id.to_owned()))
+            .copied()
+            .unwrap_or(0);
+        (user_count, resource_count)
     }
     fn user_dir(&self, owner: &str) -> PathBuf {
         self.root.join("users").join(&hash(owner)[..32])
@@ -628,20 +683,27 @@ impl CloudLocals {
             .filter(|(_, _, exp)| *exp > now())
             .ok_or_else(|| failure(401, "unauthorized", "Tunnel ticket expired or revoked"))?;
         let local = self.resolve(&entry.0, &entry.1)?;
-        let mut map = self
+        let mut reg = self
             .tunnels
             .lock()
             .map_err(|_| failure(503, "unavailable", "Tunnel registry unavailable"))?;
-        let count = map.entry(entry.0.clone()).or_default();
-        if *count >= MAX_TUNNELS_PER_USER {
+        let resource_key = (entry.0.clone(), local.id.clone());
+        let user_count = reg.by_user.get(&entry.0).copied().unwrap_or(0);
+        let resource_count = reg.by_resource.get(&resource_key).copied().unwrap_or(0);
+        if resource_count >= self.options.max_tunnels_per_resource
+            || user_count >= self.options.max_tunnels_per_user
+        {
             return Err(failure(429, "busy", "Too many open tunnel connections"));
         }
-        *count += 1;
+        *reg.by_user.entry(entry.0.clone()).or_default() += 1;
+        *reg.by_resource.entry(resource_key).or_default() += 1;
+        let resource_id = local.id.clone();
         Ok((
             local,
             TunnelSlot {
                 tunnels: self.tunnels.clone(),
                 owner: entry.0,
+                resource_id,
             },
         ))
     }
@@ -898,29 +960,102 @@ mod tests {
         assert!(bad.validate().is_err());
     }
     #[tokio::test]
-    async fn tunnel_slots_enforce_per_user_cap_and_release_on_drop() {
+    async fn tunnel_slots_enforce_configurable_resource_isolation_and_user_cap() {
         let dir = tempfile::tempdir().unwrap();
-        let locals = locals(dir.path());
-        let id = seed(&locals, "alice", "dind");
+        let mut opts = options();
+        assert_eq!(opts.max_tunnels_per_user, DEFAULT_MAX_TUNNELS_PER_USER);
+        assert_eq!(
+            opts.max_tunnels_per_resource,
+            DEFAULT_MAX_TUNNELS_PER_RESOURCE
+        );
+        opts.max_tunnels_per_resource = 2;
+        opts.max_tunnels_per_user = 3;
+        let service = Arc::new(QuarryService::new(
+            dir.path().join("config.toml"),
+            vec![],
+            dir.path().join("runtime"),
+        ));
+        let locals = CloudLocals::new(opts, service, dir.path().join("cloud")).unwrap();
+        let ws = locals.workspace("alice");
+        locals.catalog("alice").unwrap();
+        std::fs::write(
+            ws.join("connections.toml"),
+            format!(
+                "[pg_local]\nurl='postgresql://quarry:quarry@dind:20000/orders'\ndb='orders'\nenv='local'\nengine='postgres'\ncloud_owner='alice'\ncloud_namespace='{}'\n\
+                 [redis_local]\nurl='redis://:secret@dind:20001/0'\ndb='cache'\nenv='local'\nengine='redis'\ncloud_owner='alice'\ncloud_namespace='{}'\n",
+                CloudLocals::namespace("alice", "orders"),
+                CloudLocals::namespace("alice", "cache"),
+            ),
+        )
+        .unwrap();
+        let pg_id = CloudLocals::resource_id("alice", "pg_local");
+        let redis_id = CloudLocals::resource_id("alice", "redis_local");
         let alice = Principal {
             id: "alice".into(),
             permissions: vec![],
             roles: vec![],
         };
-        let ticket = locals.ticket(&alice, &id).await.unwrap()["ticket"]
+        let pg_ticket = locals.ticket(&alice, &pg_id).await.unwrap()["ticket"]
             .as_str()
             .unwrap()
             .to_owned();
-        assert_eq!(MAX_TUNNELS_PER_USER, 128);
-        let mut slots = Vec::with_capacity(MAX_TUNNELS_PER_USER);
-        for _ in 0..MAX_TUNNELS_PER_USER {
-            let (_, slot) = locals.open_tunnel(&ticket).await.unwrap();
-            slots.push(slot);
+        let redis_ticket = locals.ticket(&alice, &redis_id).await.unwrap()["ticket"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        // Fill Redis resource quota (2); Redis is now capped at 429,
+        // but Postgres still has its own isolated quota available!
+        let (_, r1) = locals.open_tunnel(&redis_ticket).await.unwrap();
+        let (_, r2) = locals.open_tunnel(&redis_ticket).await.unwrap();
+        assert_eq!(
+            locals
+                .open_tunnel(&redis_ticket)
+                .await
+                .err()
+                .unwrap()
+                .status,
+            429
+        );
+        assert_eq!(locals.active_tunnel_counts("alice", &redis_id), (2, 2));
+        assert_eq!(locals.active_tunnel_counts("alice", &pg_id), (2, 0));
+
+        // Postgres can open 1 (reaching per-user cap 3), then 2nd hits per-user cap 3.
+        let (_, p1) = locals.open_tunnel(&pg_ticket).await.unwrap();
+        assert_eq!(locals.active_tunnel_counts("alice", &pg_id), (3, 1));
+        assert_eq!(
+            locals.open_tunnel(&pg_ticket).await.err().unwrap().status,
+            429
+        );
+
+        // Dropping a Redis slot releases both user and Redis counts.
+        drop(r1);
+        assert_eq!(locals.active_tunnel_counts("alice", &redis_id), (2, 1));
+        let (_, p2) = locals.open_tunnel(&pg_ticket).await.unwrap();
+        assert_eq!(locals.active_tunnel_counts("alice", &pg_id), (3, 2));
+        drop(p2);
+        drop(p1);
+        drop(r2);
+        assert_eq!(locals.active_tunnel_counts("alice", &pg_id), (0, 0));
+        assert_eq!(locals.active_tunnel_counts("alice", &redis_id), (0, 0));
+    }
+
+    #[test]
+    fn tunnel_quota_options_validate_bounds() {
+        for (user, res, ok) in [
+            (1, 1, true),
+            (512, 256, true),
+            (8192, 4096, true),
+            (64, 256, true),
+            (0, 256, false),
+            (8193, 256, false),
+            (512, 0, false),
+            (512, 4097, false),
+        ] {
+            let mut o = options();
+            o.max_tunnels_per_user = user;
+            o.max_tunnels_per_resource = res;
+            assert_eq!(o.validate().is_ok(), ok, "user={user}, res={res}");
         }
-        assert_eq!(locals.open_tunnel(&ticket).await.err().unwrap().status, 429);
-        slots.pop();
-        let (_, reopened) = locals.open_tunnel(&ticket).await.unwrap();
-        drop(reopened);
-        drop(slots);
     }
 }

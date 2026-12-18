@@ -13,7 +13,9 @@ repository = "https://github.com/yiminspace/quarry"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision"] }
 tokio = { version = "1", features = ["full"] }
-tokio-util = { version = "0.7", features = ["rt"] }
+tokio-util = { version = "0.7", features = ["rt", "compat"] }
+bytes = "1"
+yamux = "0.14"
 clap = { version = "4", features = ["derive", "env"] }
 axum = { version = "0.8", features = ["macros", "ws"] }
 tower-http = { version = "0.6", features = ["fs", "trace", "limit"] }

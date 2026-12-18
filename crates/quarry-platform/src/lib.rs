@@ -2,6 +2,7 @@
 //! Hosted state holds no user documents or database results after a request.
 mod cloud_local;
 mod store;
+pub mod tunnel;
 use async_trait::async_trait;
 use axum::{
     Json, Router,
@@ -27,6 +28,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 pub use store::PersonalStore;
+pub use tunnel::{TUNNEL_MUX_PROTOCOL, TunnelKeepalive, yamux_config};
 pub type Result<T> = quarry_service::Result<T>;
 pub(crate) fn failure(status: u16, code: &str, message: &str) -> quarry_service::Failure {
     quarry_service::Failure {
@@ -85,11 +87,17 @@ pub struct HostedState {
     active: Active,
     assistant: Option<AssistantOptions>,
     cloud: Option<CloudLocals>,
+    tunnel_keepalive: TunnelKeepalive,
 }
 impl HostedState {
     /// Enable per-user cloud Local databases on a deployment-owned Docker daemon.
     pub fn with_cloud_local(mut self, cloud: CloudLocals) -> Self {
         self.cloud = Some(cloud);
+        self
+    }
+    /// Override WebSocket tunnel Ping/Pong keepalive timing (primarily for tests).
+    pub fn with_tunnel_keepalive(mut self, keepalive: TunnelKeepalive) -> Self {
+        self.tunnel_keepalive = keepalive;
         self
     }
     fn cloud(&self) -> Result<&CloudLocals> {
@@ -150,6 +158,7 @@ impl HostedState {
             active: Arc::new(Mutex::new(HashMap::new())),
             assistant: None,
             cloud: None,
+            tunnel_keepalive: TunnelKeepalive::default(),
         })
     }
     pub fn resource(&self, p: &Principal, id: &str) -> Result<&HostedResource> {
@@ -380,11 +389,13 @@ async fn hosted_dispatch(State(mut s): State<HostedState>, req: Request) -> Resp
     }
 }
 /// Byte tunnel to one cloud Local. Authenticated by a ticket the owner issued
-/// from an IAM session; bytes are forwarded verbatim without interpretation.
+/// from an IAM session; supports both legacy per-TCP WebSockets and single-WS
+/// `yamux` multiplexing negotiated via `Sec-WebSocket-Protocol`.
 async fn tunnel(s: &HostedState, req: Request) -> Result<Response> {
     use axum::extract::{FromRequestParts, ws::WebSocketUpgrade};
     let cloud = s.cloud()?.clone();
     let ticket = bearer(&req)?;
+    let mux = tunnel::requests_mux(req.headers());
     let (local, slot) = cloud.open_tunnel(&ticket).await?;
     let (host, port) = local.address()?;
     let (mut parts, _) = req.into_parts();
@@ -398,55 +409,25 @@ async fn tunnel(s: &HostedState, req: Request) -> Result<Response> {
     .await
     .map_err(|_| failure(503, "unavailable", "Cloud Local is not reachable"))?
     .map_err(|_| failure(503, "unavailable", "Cloud Local is not running"))?;
-    let _ = tcp.set_nodelay(true);
-    Ok(upgrade
-        .max_message_size(4 * 1024 * 1024)
-        .on_upgrade(move |socket| async move {
-            pump(socket, tcp).await;
-            drop(slot);
-        }))
-}
-async fn pump(socket: axum::extract::ws::WebSocket, tcp: tokio::net::TcpStream) {
-    use axum::extract::ws::Message;
-    use futures_util::SinkExt;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let (mut sink, mut stream) = socket.split();
-    let (mut reader, mut writer) = tcp.into_split();
-    let upstream = async {
-        while let Some(Ok(message)) = stream.next().await {
-            match message {
-                Message::Binary(bytes) => {
-                    if writer.write_all(&bytes).await.is_err() {
-                        break;
-                    }
-                }
-                Message::Close(_) => break,
-                _ => {}
-            }
-        }
-        let _ = writer.shutdown().await;
-    };
-    let downstream = async {
-        let mut buffer = vec![0u8; 64 * 1024];
-        loop {
-            match reader.read(&mut buffer).await {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    if sink
-                        .send(Message::Binary(buffer[..n].to_vec().into()))
-                        .await
-                        .is_err()
-                    {
-                        break;
-                    }
-                }
-            }
-        }
-        let _ = sink.send(Message::Close(None)).await;
-    };
-    tokio::select! {
-        _ = upstream => {},
-        _ = downstream => {},
+    let keepalive = s.tunnel_keepalive;
+    if mux {
+        drop(tcp);
+        let max_streams = cloud.max_streams_per_mux_tunnel();
+        Ok(upgrade
+            .protocols([TUNNEL_MUX_PROTOCOL])
+            .max_message_size(4 * 1024 * 1024)
+            .on_upgrade(move |socket| async move {
+                tunnel::pump_mux(socket, host, port, max_streams, keepalive).await;
+                drop(slot);
+            }))
+    } else {
+        let _ = tcp.set_nodelay(true);
+        Ok(upgrade
+            .max_message_size(4 * 1024 * 1024)
+            .on_upgrade(move |socket| async move {
+                tunnel::pump_io(socket, tcp, keepalive).await;
+                drop(slot);
+            }))
     }
 }
 fn resource_json(r: &HostedResource, c: &ConnectionRecord) -> Value {
