@@ -197,7 +197,7 @@ jobs:
         run: python scripts/package_release.py --asset "$ASSET" --binary "target/$TARGET/release/qy" --output dist
       - name: Verify macOS archive
         run: python scripts/verify_install.py dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: distribution-${{ matrix.asset }}
           path: dist/*
